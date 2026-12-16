@@ -214,6 +214,29 @@ const cmT=t=>(Math.round(t*1000)/10+'').replace('.',',');
 function thickAt(w){const L=wlen(w);return[0.25,0.75,0.5].find(f=>!Object.values(S.openings).some(o=>o.wall===w.id&&f*L>o.off-0.2&&f*L<o.off+o.w+0.2))}
 // caixa do contorno externo, para as cotas totais
 const bbox=P=>P.reduce((b,p)=>({x0:Math.min(b.x0,p.x),y0:Math.min(b.y0,p.y),x1:Math.max(b.x1,p.x),y1:Math.max(b.y1,p.y)}),{x0:1e9,y0:1e9,x1:-1e9,y1:-1e9});
+// cota encadeada de cada fachada: espessura das paredes (cm) e vãos internos (m), como no croqui de obra
+function facades(){
+ const out=[];
+ for(const O of D.outers||[]){
+  const sg=O.segs,m=sg.length,same=(p,q)=>{const d1=unit(sub(p.b,p.a)),d2=unit(sub(q.b,q.a));return Math.abs(cross(d1,d2))<1e-4&&dot(d1,d2)>0};
+  let st=sg.findIndex((g,i)=>!same(sg[(i-1+m)%m],g));if(st<0)st=0;
+  for(let k=0;k<m;){
+   const run=[sg[(st+k)%m]];k++;while(k<m&&same(run[run.length-1],sg[(st+k)%m])){run.push(sg[(st+k)%m]);k++}
+   const A=run[0].a,B=run[run.length-1].b,Lf=len(sub(B,A));if(Lf<0.05)continue;
+   const d=unit(sub(B,A)),nr=run[0].nr,nodes=[run[0].n,...run.map(g=>g.n2)];
+   let bands=[];
+   for(const n of nodes)for(const o of wallsAt(n)){const sn=Math.abs(cross(d,wdir(o)));if(sn<0.2)continue;
+    const c=dot(sub(N(n),A),d),h=o.t/2/sn;bands.push({s0:Math.max(0,c-h),s1:Math.min(Lf,c+h),w:o})}
+   bands.sort((p,q)=>p.s0-q.s0);const mg=[];
+   for(const b of bands){const l=mg[mg.length-1];if(l&&b.s0<=l.s1+1e-4){if(b.s1>l.s1){l.s1=b.s1}}else mg.push({...b})}
+   const segs=[];let x=0;
+   for(const b of mg){if(b.s0-x>0.001)segs.push({s0:x,s1:b.s0,band:false});if(b.s1-b.s0>0.001)segs.push({s0:b.s0,s1:b.s1,band:true,w:b.w});x=b.s1}
+   if(Lf-x>0.001)segs.push({s0:x,s1:Lf,band:false});
+   out.push({A,d,nr,Lf,segs});
+  }
+ }
+ return out;
+}
 const fmt=v=>(Math.round(v*100)/100).toFixed(2).replace('.',',');
 const g5=v=>Math.round(v/0.05)*0.05;
 const R=()=>22/view.s;
@@ -255,6 +278,18 @@ function commit(st,en){
  if(!st||!en||len(sub(en.p,st.p))<0.05)return;
  if(st.kind==='node'&&en.kind==='node'&&st.id===en.id)return;
  snap();
+ // ponta solta + mesma direção = continua (ou encurta) a mesma parede, em vez de criar outra
+ if(st.kind==='node'){const ws=wallsAt(st.id),w0=ws[0];
+  if(ws.length===1&&w0.type===curType){const far=w0.a===st.id?w0.b:w0.a,dw=unit(sub(N(st.id),N(far))),v=sub(en.p,st.p);
+   if(Math.abs(cross(dw,unit(v)))<1e-3){
+    if(dot(dw,v)>0){const b=resolve(en),grow=len(sub(N(b),N(st.id)));
+     if(w0.a===st.id){w0.a=b;for(const o of Object.values(S.openings))if(o.wall===w0.id)o.off+=grow}else w0.b=b;
+     cleanup();changed();return}
+    const keep=len(sub(en.p,N(far)));
+    if(en.kind==='free'&&dot(dw,sub(en.p,N(far)))>0.05){const cut=wlen(w0)-keep;S.nodes[st.id]={...S.nodes[st.id],x:en.p.x,y:en.p.y};
+     for(const o of Object.values(S.openings))if(o.wall===w0.id){if(w0.a===st.id)o.off-=cut;if(o.off<0||o.off+o.w>keep)delete S.openings[o.id]}
+     cleanup();changed();return}
+   }}}
  const a=resolve(st),b=resolve(en);
  if(a!==b&&!hasWall(a,b))newWall(a,b,curType,TYPES[curType].t);
  cleanup();changed();
@@ -296,7 +331,7 @@ function derive(){
    if(Math.abs(den)<1e-9)return add(N(h.n),mul(B.nr,B.o));
    return add(A.p,mul(A.d,cross(sub(B.p,A.p),B.d)/den))});
   // face externa do contorno: mesmo cálculo, deslocado para fora; dá as cotas externas e a área construída
-  if(A0<0){loop.forEach((h,i)=>{ext[h.w.id]={a:inner[i],b:inner[(i+1)%m],nr:lines[i].nr}});outers.push({poly:inner,area:Math.abs(shoelace(inner))});continue}
+  if(A0<0){loop.forEach((h,i)=>{ext[h.w.id]={a:inner[i],b:inner[(i+1)%m],nr:lines[i].nr}});outers.push({poly:inner,area:Math.abs(shoelace(inner)),segs:loop.map((h,i)=>({w:h.w,n:h.n,n2:loop[(i+1)%m].n,a:inner[i],b:inner[(i+1)%m],nr:lines[i].nr}))});continue}
   loop.forEach(h=>{side[h.w.id]=h.n===h.w.a?1:-1});
   let per=0;for(let i=0;i<m;i++)per+=len(sub(inner[(i+1)%m],inner[i]));
   const key=loop.map(h=>h.n).sort().join(',');
@@ -456,22 +491,25 @@ function draw(){
   D.labels.push({k:'w',id:w.id,cx,cy,ang,hw,hh});
  }
  const normA=d=>{let a=Math.atan2(d.y,d.x);if(a>Math.PI/2+1e-6)a-=Math.PI;else if(a<=-Math.PI/2+1e-6)a+=Math.PI;return a};
- // cotas externas: face de fora de cada parede do contorno
- for(const w of walls){const E=D.ext[w.id];if(!E)continue;const L=len(sub(E.b,E.a));if(L*s<30)continue;
-  const d=unit(sub(E.b,E.a)),off=56/s,a1=W2S(add(E.a,mul(E.nr,off))),a2=W2S(add(E.b,mul(E.nr,off)));
-  ctx.strokeStyle='#7a828c';ctx.lineWidth=1;line(a1,a2);
-  for(const P of[E.a,E.b])line(W2S(add(P,mul(E.nr,6/s))),W2S(add(P,mul(E.nr,off+6/s))));
-  const tk=mul(unit({x:d.x-d.y,y:d.y+d.x}),5);for(const a of[a1,a2])line(sub(a,tk),add(a,tk));
-  const ang=normA(d),cx=(a1.x+a2.x)/2,cy=(a1.y+a2.y)/2;ctx.font='600 15px system-ui,sans-serif';
-  const{hw,hh}=pill(fmt(L),cx,cy,ang,'#eef2f7','#1b1f24','#7a828c');D.labels.push({k:'x',id:w.id,cx,cy,ang,hw,hh});
- }
- // cotas totais do contorno
- for(const O of D.outers){const b=bbox(O.poly),gap=100/s;ctx.font='700 15px system-ui,sans-serif';
-  for(const[p1,p2,ang]of[[{x:b.x0,y:b.y0-gap},{x:b.x1,y:b.y0-gap},0],[{x:b.x0-gap,y:b.y0},{x:b.x0-gap,y:b.y1},Math.PI/2]]){
-   const a1=W2S(p1),a2=W2S(p2),L=len(sub(p2,p1));if(L*s<40)continue;ctx.strokeStyle='#1b1f24';ctx.lineWidth=1;line(a1,a2);
-   const dd=unit(sub(a2,a1)),tk=mul(unit({x:dd.x-dd.y,y:dd.y+dd.x}),6);for(const a of[a1,a2])line(sub(a,tk),add(a,tk));
-   pill('Total '+fmt(L),(a1.x+a2.x)/2,(a1.y+a2.y)/2,ang,'#1b1f24','#fff','#1b1f24')}}
- // espessura escrita em cada parede (cm)
+ // cotas externas encadeadas + total, no estilo do croqui: linha fina, traço inclinado em cada quebra, número ao lado
+ for(const F of facades()){
+  const ang=normA(F.d),up={x:Math.sin(ang),y:-Math.cos(ang)},tk=mul(unit({x:F.d.x+F.nr.x,y:F.d.y+F.nr.y}),6);
+  const P=(sv,o)=>W2S(add(add(F.A,mul(F.d,sv)),mul(F.nr,o/s)));
+  for(const[o,tot]of[[44,false],[84,true]]){
+   if(tot&&F.segs.length<2)continue;if(F.Lf*s<30)continue;
+   const a1=P(0,o),a2=P(F.Lf,o);ctx.strokeStyle='#30363d';ctx.lineWidth=1;line(a1,a2);
+   ctx.lineWidth=1.2;line(P(0,6),P(0,o+6));line(P(F.Lf,6),P(F.Lf,o+6));
+   const cuts=tot?[0,F.Lf]:[0,...F.segs.map(g=>g.s1)];ctx.lineWidth=2;for(const sv of cuts){const q=P(sv,o);line(sub(q,tk),add(q,tk))}
+   for(const g of(tot?[{s0:0,s1:F.Lf,band:false,tot:true}]:F.segs)){const px=(g.s1-g.s0)*s;
+    const txt=g.band?cmT(g.s1-g.s0):fmt(g.s1-g.s0);ctx.font=(g.tot?'700 15px':g.band?'600 13px':'600 14px')+' system-ui,sans-serif';
+    const tw=ctx.measureText(txt).width;if(!g.band&&!g.tot&&px<tw*0.8)continue;
+    const q=add(P((g.s0+g.s1)/2,o),mul(up,g.band?8:10));
+    ctx.save();ctx.translate(q.x,q.y);ctx.rotate(ang);ctx.fillStyle='#fffdf7';ctx.globalAlpha=.85;ctx.fillRect(-tw/2-2,-8,tw+4,16);ctx.globalAlpha=1;
+    ctx.fillStyle=g.band?'#7a2a12':'#1b1f24';ctx.fillText(txt,0,0);ctx.restore();
+    if(g.band&&g.w)D.labels.push({k:'t',id:g.w.id,cx:q.x,cy:q.y,ang,hw:Math.max(tw/2+4,12),hh:11});
+   }
+  }
+ } // espessura escrita em cada parede (cm)
  for(const w of walls){const L=wlen(w);if(L*s<60)continue;const f=thickAt(w);if(f===undefined)continue;
   const d=wdir(w),c=W2S(add(N(w.a),mul(d,f*L))),ang=normA(d);ctx.font='700 12px system-ui,sans-serif';
   const{hw,hh}=pill(cmT(w.t),c.x,c.y,ang,'#fff','#7a2a12','#c4502f',10);D.labels.push({k:'t',id:w.id,cx:c.x,cy:c.y,ang,hw,hh});
@@ -596,7 +634,6 @@ function tap(p){
  for(const L of D.labels){const dx=p.x-L.cx,dy=p.y-L.cy,c=Math.cos(-L.ang),s=Math.sin(-L.ang),lx=dx*c-dy*s,ly=dx*s+dy*c;
   if(Math.abs(lx)<L.hw+8&&Math.abs(ly)<L.hh+8){
    if(L.k==='w'){sel=L.id;selO=selS=null;ui();draw();editCota(S.walls[L.id])}
-   else if(L.k==='x'){sel=L.id;selO=selS=null;ui();draw();editExt(S.walls[L.id])}
    else if(L.k==='t'){sel=L.id;selO=selS=null;ui();draw();editThick(S.walls[L.id])}
    else{selO=L.id;sel=selS=null;ui();draw();editOpDim(S.openings[L.id],L.k)}
    return}}
@@ -680,14 +717,6 @@ function setThick(w,t){
  const free=n=>!wallsAt(n).some(o=>o!==w&&Math.abs(cross(u,wdir(o)))<1e-3);
  if(E&&Math.abs(dt)>1e-6&&free(w.a)&&free(w.b)){const v=mul(E.nr,dt/2);for(const n of[w.a,w.b]){S.nodes[n].x+=v.x;S.nodes[n].y+=v.y}}
  w.t=t;
-}
-async function editExt(w){
- const E=w&&D.ext[w.id];if(!E)return;const cur=len(sub(E.b,E.a));
- const r=await ask({title:'Cota externa',label:'Medida pela face de fora da parede, em metros',value:fmt(cur),mode:'decimal',unit:'m',
-  choices:[['b','Mover a ponta final'],['a','Mover a ponta inicial']],
-  check:v=>{const n=num(v);if(!(n>0.05))return'Digite uma medida maior que 5 cm.';if(n>500)return'Medida grande demais.';return''}});
- if(!r||!S.walls[w.id])return;const ax=wlen(w)+num(r.value)-cur;if(ax<0.05){toast('A parede ficaria pequena demais');return}
- setLength(w,S.ref==='face'?ax-ded(w):ax,r.choice);
 }
 async function editThick(w){
  if(!w)return;
@@ -874,13 +903,21 @@ function exportPdf(){
  });
  const dimP=(a1,a2,d,txt,fsz,bold)=>{const tk=mul(unit({x:d.x-d.y,y:d.y+d.x}),1/mm);let ang=Math.atan2(d.y,d.x)*180/Math.PI;if(ang>90.001)ang-=180;else if(ang<=-89.999)ang+=180;const c=mul(add(a1,a2),.5);
   return`<path d="M${a1.x} ${a1.y}L${a2.x} ${a2.y}M${a1.x-tk.x} ${a1.y-tk.y}L${a1.x+tk.x} ${a1.y+tk.y}M${a2.x-tk.x} ${a2.y-tk.y}L${a2.x+tk.x} ${a2.y+tk.y}" stroke="#000" stroke-width="${lw}" fill="none"/><text x="${c.x}" y="${c.y}" font-size="${fsz}"${bold?' font-weight="bold"':''} text-anchor="middle" dominant-baseline="middle" transform="rotate(${ang} ${c.x} ${c.y})" stroke="#fff" stroke-width="${fsz*.35}" paint-order="stroke">${txt}</text>`};
- // cotas externas
- walls.forEach(w=>{const E=D.ext[w.id];if(!E)return;const d=unit(sub(E.b,E.a)),off=9/mm,a1=add(E.a,mul(E.nr,off)),a2=add(E.b,mul(E.nr,off));
-  o+=`<path d="M${E.a.x+E.nr.x/mm} ${E.a.y+E.nr.y/mm}L${a1.x+E.nr.x/mm} ${a1.y+E.nr.y/mm}M${E.b.x+E.nr.x/mm} ${E.b.y+E.nr.y/mm}L${a2.x+E.nr.x/mm} ${a2.y+E.nr.y/mm}" stroke="#000" stroke-width="${lw*.7}"/>`+dimP(a1,a2,d,fmt(len(sub(E.b,E.a))),fs,false)});
- // cotas totais
- D.outers.forEach(O=>{const b=bbox(O.poly),g=15/mm;
-  o+=dimP({x:b.x0,y:b.y0-g},{x:b.x1,y:b.y0-g},{x:1,y:0},'Total '+fmt(b.x1-b.x0),fs,true)+dimP({x:b.x0-g,y:b.y0},{x:b.x0-g,y:b.y1},{x:0,y:1},'Total '+fmt(b.y1-b.y0),fs,true)});
- // espessuras (cm) escritas sobre a parede
+ // cotas externas encadeadas + total
+ const svgOut=[];
+ facades().forEach(F=>{let ang=Math.atan2(F.d.y,F.d.x)*180/Math.PI;if(ang>90.001)ang-=180;else if(ang<=-89.999)ang+=180;
+  const ar=ang*Math.PI/180,up={x:Math.sin(ar),y:-Math.cos(ar)},tk=mul(unit({x:F.d.x+F.nr.x,y:F.d.y+F.nr.y}),1.1/mm);
+  const P=(sv,o)=>add(add(F.A,mul(F.d,sv)),mul(F.nr,o/mm));
+  for(const[o,tot]of[[7,false],[13,true]]){if(tot&&F.segs.length<2)continue;
+   const a1=P(0,o),a2=P(F.Lf,o);let path=`M${a1.x} ${a1.y}L${a2.x} ${a2.y}`;
+   for(const sv of[0,F.Lf]){const e1=P(sv,1),e2=P(sv,o+1);path+=`M${e1.x} ${e1.y}L${e2.x} ${e2.y}`}
+   let ticks='';for(const sv of(tot?[0,F.Lf]:[0,...F.segs.map(g=>g.s1)])){const q=P(sv,o);ticks+=`M${q.x-tk.x} ${q.y-tk.y}L${q.x+tk.x} ${q.y+tk.y}`}
+   let t='';
+   for(const g of(tot?[{s0:0,s1:F.Lf,tot:true}]:F.segs)){const q=add(P((g.s0+g.s1)/2,o),mul(up,(g.band?1.2:1.4)/mm)),fz=g.band?fs*.75:fs;
+    t+=`<text x="${q.x}" y="${q.y}" font-size="${fz}"${g.tot?' font-weight="bold"':''} text-anchor="middle" dominant-baseline="middle" transform="rotate(${ang} ${q.x} ${q.y})" stroke="#fff" stroke-width="${fz*.3}" paint-order="stroke">${g.band?cmT(g.s1-g.s0):fmt(g.s1-g.s0)}</text>`}
+   svgOut.push(`<path d="${path}" stroke="#000" stroke-width="${lw*.6}" fill="none"/><path d="${ticks}" stroke="#000" stroke-width="${lw*1.6}" fill="none"/>${t}`);
+  }});
+ o+=svgOut.join(''); // espessuras (cm) escritas sobre a parede
  walls.forEach(w=>{const f=thickAt(w);if(f===undefined)return;const d=wdir(w),c=add(N(w.a),mul(d,f*wlen(w)));let ang=Math.atan2(d.y,d.x)*180/Math.PI;if(ang>90.001)ang-=180;else if(ang<=-89.999)ang+=180;
   o+=`<text x="${c.x}" y="${c.y}" font-size="${fs*.75}" font-weight="bold" text-anchor="middle" dominant-baseline="middle" transform="rotate(${ang} ${c.x} ${c.y})" fill="#000" stroke="#fff" stroke-width="${fs*.3}" paint-order="stroke">${cmT(w.t)}</text>`});
  D.rooms.forEach(r=>{o+=`<text x="${r.c.x}" y="${r.c.y-fs*.6}" font-size="${fs*1.2}" font-weight="bold" text-anchor="middle">${esc(r.nome)}</text><text x="${r.c.x}" y="${r.c.y+fs*.9}" font-size="${fs}" text-anchor="middle">${fmt(r.area)} m² · P ${fmt(r.per)} m</text>`});
