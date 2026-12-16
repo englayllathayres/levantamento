@@ -127,7 +127,7 @@ input{font:inherit;font-size:20px;padding:10px 12px;border:2px solid #c8ccd2;bor
   </div>
   <div id="epanel" class="panel" hidden>
    <h3>Escada</h3>
-   <div class="dims"><label>Largura (cm)<input id="esW" inputmode="decimal" autocomplete="off"></label><label>Nº de degraus<input id="esN" inputmode="numeric" autocomplete="off"></label></div>
+   <div class="dims"><label>Largura (cm)<input id="esW" inputmode="decimal" autocomplete="off"></label><label>Nº de degraus<input id="esN" inputmode="numeric" autocomplete="off"></label><label>Piso (cm)<input id="esP" inputmode="decimal" autocomplete="off"></label><label>Espelho (cm)<input id="esE" inputmode="decimal" autocomplete="off" placeholder="medir"></label></div>
    <p id="esInfo"></p>
    <div class="row"><button id="esFlip" class="pri">Inverter sentido</button><button id="esDel" class="danger">Apagar</button><button id="esClose">Fechar</button></div>
   </div>
@@ -627,6 +627,8 @@ function draw(){
   ctx.font='500 13px system-ui,sans-serif';ctx.fillStyle='#5b636d';ctx.fillText(rows[2],c.x,c.y+20);
   D.roomHits.push({key:rm.key,nome:rm.nome,x:c.x-hw,y:c.y-hh,w:hw*2,h:hh*2});
  }
+ // medidas das escadas por cima das cotas
+ for(const e of Object.values(S.escadas||{})){const el=escLabel(e);if(el&&len(sub(e.b,e.a))*s>40){const pos=W2S(mul(add(e.a,e.b),.5));ctx.font='700 12px system-ui,sans-serif';pill(el,pos.x,pos.y,0,'#fff','#1b1f24','#3a3f45',9)}}
  // aberturas
  D.gapHits=[];ctx.font='700 14px system-ui,sans-serif';
  for(const g of D.gaps){const p=W2S(N(g.from)),q=W2S(g.to.p);
@@ -681,6 +683,8 @@ function escGeom(e){const a=e.a,b=e.b,L=len(sub(b,a))||1e-6,d=unit(sub(b,a)),nr=
 function hitEsc(sp){const w=S2W(sp);let best=null;for(const e of Object.values(S.escadas||{})){const g=escGeom(e),t=dot(sub(w,g.a),g.d),o=Math.abs(dot(sub(w,g.a),g.nr)),m=10/view.s;if(t>-m&&t<g.L+m&&o<g.h+m)best=e.id}return best}
 function addStair(st,en){if(!st||!en)return;const a={x:r3(st.p.x),y:r3(st.p.y)},b={x:r3(en.p.x),y:r3(en.p.y)},L=len(sub(b,a));if(L<0.5){toast('Escada curta demais: arraste do primeiro ao último degrau');return}
  snap();const id='es'+S.nid++;S.escadas[id]={id,a,b,w:curEscW,n:Math.max(2,Math.round(L/0.28))};selE=id;sel=selO=selS=selF=selP=selR=null;changed();toast('Escada com '+S.escadas[id].n+' degraus. Corrija o número no painel se precisar.')}
+const escLabel=e=>[e.piso?'P '+cmS(e.piso):'',e.esp?'E '+cmS(e.esp):''].filter(Boolean).join(' · ');
+function escLen(e){const d=unit(sub(e.b,e.a));e.b={x:r3(e.a.x+d.x*e.piso*e.n),y:r3(e.a.y+d.y*e.piso*e.n)}}
 function drawStair(e,on){const g=escGeom(e),C=g.corners.map(W2S);
  ctx.beginPath();C.forEach((q,i)=>i?ctx.lineTo(q.x,q.y):ctx.moveTo(q.x,q.y));ctx.closePath();ctx.fillStyle=on?'rgba(29,111,224,.15)':'rgba(255,255,255,.75)';ctx.fill();ctx.strokeStyle=on?'#1d6fe0':'#3d4650';ctx.lineWidth=on?2:1.4;ctx.stroke();
  ctx.lineWidth=1;ctx.strokeStyle='#6b737d';const n=Math.max(1,e.n|0);for(let i=1;i<n;i++){const t=g.L*i/n,p=add(g.a,mul(g.d,t));line(W2S(add(p,mul(g.nr,g.h))),W2S(sub(p,mul(g.nr,g.h))))}
@@ -701,7 +705,9 @@ $('#plCirc').onclick=()=>{const p=S.pilares[selP];if(!p)return;snap();p.circ=!p.
 $('#plDel').onclick=()=>{if(!S.pilares[selP])return;snap();delete S.pilares[selP];selP=null;changed()};
 $('#plClose').onclick=()=>{selP=null;ui();draw()};
 $('#esW').onchange=()=>{const e=S.escadas[selE],n=num2($('#esW').value)/100;if(!e||!(n>=0.4&&n<=5)){ui();return}snap();e.w=n;changed()};
-$('#esN').onchange=()=>{const e=S.escadas[selE],n=parseInt($('#esN').value,10);if(!e||!(n>=2&&n<=60)){ui();return}snap();e.n=n;changed()};
+$('#esN').onchange=()=>{const e=S.escadas[selE],n=parseInt($('#esN').value,10);if(!e||!(n>=2&&n<=60)){ui();return}snap();e.n=n;if(e.piso)escLen(e);changed()};
+$('#esP').onchange=()=>{const e=S.escadas[selE];if(!e)return;const t=$('#esP').value.trim(),n=num2(t)/100;if(!t){snap();delete e.piso;changed();return}if(!(n>=0.15&&n<=0.6)){toast('Digite o piso em cm, ex.: 28');ui();return}snap();e.piso=n;escLen(e);changed()};
+$('#esE').onchange=()=>{const e=S.escadas[selE];if(!e)return;const t=$('#esE').value.trim(),n=num2(t)/100;if(!t){snap();delete e.esp;changed();return}if(!(n>=0.05&&n<=0.35)){toast('Digite o espelho em cm, ex.: 17,5');ui();return}snap();e.esp=n;changed()};
 $('#esFlip').onclick=()=>{const e=S.escadas[selE];if(!e)return;snap();const t=e.a;e.a=e.b;e.b=t;changed()};
 $('#esDel').onclick=()=>{if(!S.escadas[selE])return;snap();delete S.escadas[selE];selE=null;changed()};
 $('#esClose').onclick=()=>{selE=null;ui();draw()};
@@ -714,7 +720,10 @@ function showExtraPanels(){
   if(document.activeElement!==$('#plW'))$('#plW').value=cmS(p.w);if(document.activeElement!==$('#plH'))$('#plH').value=cmS(p.h)}
  const e=selE&&S.escadas[selE];if(!e)selE=null;$('#epanel').hidden=!e;
  if(e){const L=len(sub(e.b,e.a));if(document.activeElement!==$('#esW'))$('#esW').value=cmS(e.w);if(document.activeElement!==$('#esN'))$('#esN').value=e.n;
-  $('#esInfo').textContent='Comprimento '+fmt(L)+' m · piso ≈ '+cmS(L/e.n)+' cm · a seta aponta para onde sobe'}
+  if(document.activeElement!==$('#esP'))$('#esP').value=e.piso?cmS(e.piso):'';$('#esP').placeholder='≈ '+cmS(L/e.n);
+  if(document.activeElement!==$('#esE'))$('#esE').value=e.esp?cmS(e.esp):'';
+  const pv=e.piso||L/e.n,bl=e.esp?' · 2E+P = '+cmS(2*e.esp+pv)+' cm'+(2*e.esp+pv>=0.63-1e-6&&2*e.esp+pv<=0.64+1e-6?' (dentro de 63 a 64)':' (fora de 63 a 64)'):'';
+  $('#esInfo').textContent='Comprimento '+fmt(L)+' m'+(e.piso?'':' · piso ≈ '+cmS(pv)+' cm')+bl+' · a seta aponta para onde sobe'}
 }
 
 /* ---------- fotos presas na planta ---------- */
@@ -1195,7 +1204,7 @@ async function exportDxf(){
  // pilares (cortados) e escadas (em vista)
  for(const p of Object.values(S.pilares||{})){if(p.circ)CI('par',p,p.w/2);else{const C=pilCorners(p);PL('par',C,true);SO('hatch',C[0],C[1],C[2],C[3])}TX('txt',{x:p.x,y:p.y+Math.max(p.w,p.h)/2+0.12},0.08,pilLabel(p).replace('×','x').replace('Ø','D'),0)}
  for(const e of Object.values(S.escadas||{})){const g=escGeom(e);PL('vista',g.corners,true);for(let i=1;i<e.n;i++){const p=add(g.a,mul(g.d,g.L*i/e.n));LN('vista',add(p,mul(g.nr,g.h)),sub(p,mul(g.nr,g.h)))}
-  const A=add(g.a,mul(g.d,Math.min(0.15,g.L*.1))),B=sub(g.b,mul(g.d,0.03));LN('vista',A,B);LN('vista',B,add(sub(B,mul(g.d,0.15)),mul(g.nr,0.07)));LN('vista',B,sub(sub(B,mul(g.d,0.15)),mul(g.nr,0.07)));TX('vista',sub(g.a,mul(g.d,0.2)),0.1,'SOBE',rdA(g.d))}
+  const A=add(g.a,mul(g.d,Math.min(0.15,g.L*.1))),B=sub(g.b,mul(g.d,0.03));LN('vista',A,B);LN('vista',B,add(sub(B,mul(g.d,0.15)),mul(g.nr,0.07)));LN('vista',B,sub(sub(B,mul(g.d,0.15)),mul(g.nr,0.07)));TX('vista',sub(g.a,mul(g.d,0.2)),0.1,'SOBE',rdA(g.d));const el=escLabel(e);if(el)TX('txt',mul(add(g.a,g.b),.5),0.08,el.replace(' · ',' - '),0)}
  // fotos: marcador numerado
  for(const f of Object.values(S.fotos||{})){CI('foto',f,0.15);TX('foto',f,0.15,String(f.n),0);if(f.leg)TX('foto',{x:f.x,y:f.y+0.3},0.08,f.leg,0)}
  // anotações à mão
@@ -1280,7 +1289,7 @@ function pdfPage(){
   for(let i=1;i<e.n;i++){const p=add(g.a,mul(g.d,g.L*i/e.n)),q1=add(p,mul(g.nr,g.h)),q2=sub(p,mul(g.nr,g.h));d+=`M${q1.x} ${q1.y}L${q2.x} ${q2.y}`}
   const A=add(g.a,mul(g.d,Math.min(0.15,g.L*.1))),B=sub(g.b,mul(g.d,0.03)),ah=1.6/mm,h1=add(sub(B,mul(g.d,ah)),mul(g.nr,ah*.5)),h2=sub(sub(B,mul(g.d,ah)),mul(g.nr,ah*.5));
   d+=`M${A.x} ${A.y}L${B.x} ${B.y}M${h1.x} ${h1.y}L${B.x} ${B.y}L${h2.x} ${h2.y}`;const lb=sub(g.a,mul(g.d,2.2/mm));
-  o+=`<path d="${d}" fill="#fff" stroke="#000" stroke-width="${lw}"/><circle cx="${A.x}" cy="${A.y}" r="${0.5/mm}"/><text x="${lb.x}" y="${lb.y}" font-size="${fs*.8}" font-weight="bold" text-anchor="middle" dominant-baseline="central">SOBE</text>`});
+  o+=`<path d="${d}" fill="#fff" stroke="#000" stroke-width="${lw}"/><circle cx="${A.x}" cy="${A.y}" r="${0.5/mm}"/><text x="${lb.x}" y="${lb.y}" font-size="${fs*.8}" font-weight="bold" text-anchor="middle" dominant-baseline="central">SOBE</text>`;const el=escLabel(e);if(el){const q=mul(add(g.a,g.b),.5);o+=`<text x="${q.x}" y="${q.y}" font-size="${fs*.8}" text-anchor="middle" dominant-baseline="central" stroke="#fff" stroke-width="${fs*.3}" paint-order="stroke">${el}</text>`}});
  Object.values(S.pilares||{}).forEach(p=>{o+=p.circ?`<circle cx="${p.x}" cy="${p.y}" r="${p.w/2}" fill="#000"/>`:`<path d="M${pilCorners(p).map(q=>q.x+' '+q.y).join('L')}Z" fill="#000"/>`;
   o+=`<text x="${p.x}" y="${p.y+Math.max(p.w,p.h)/2+fs*.9}" font-size="${fs*.7}" text-anchor="middle" stroke="#fff" stroke-width="${fs*.25}" paint-order="stroke">${pilLabel(p)}</text>`});
  Object.values(S.fotos||{}).forEach(f=>{const r=2.3/mm;o+=`<circle cx="${f.x}" cy="${f.y}" r="${r}" fill="#0b7285" stroke="#fff" stroke-width="${0.4/mm}"/><text x="${f.x}" y="${f.y}" font-size="${2.4/mm}" font-weight="bold" fill="#fff" text-anchor="middle" dominant-baseline="central">${f.n}</text>`});
