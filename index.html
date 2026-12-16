@@ -212,7 +212,7 @@ const r3=v=>Math.round(v*1000)/1000;
 const EXT=(txt,fs)=>`<circle r="44" fill="#fff" stroke="#c4161c" stroke-width="7"/><text y="${fs*.36}" font-size="${fs}" font-weight="700" text-anchor="middle" fill="#c4161c" font-family="Arial,sans-serif">${txt}</text>`;
 const PLACA=(inner)=>`<rect x="-60" y="-30" width="120" height="60" rx="5" fill="#00843d"/>${inner}`;
 const SYM={
- ilum:{nome:'Iluminação de emergência',curto:'Ilum. emerg.',w:.12,bw:40,bh:100,svg:'<rect x="-14" y="-26" width="28" height="72" fill="#e30613"/><circle cy="-36" r="10" fill="#fff" stroke="#e30613" stroke-width="5"/>'},
+ ilum:{nome:'Iluminação de emergência',curto:'Ilum. emerg.',w:.1,bw:40,bh:100,svg:'<rect x="-10" y="-26" width="20" height="72" fill="#e30613"/><circle cy="-36" r="10" fill="#fff" stroke="#e30613" stroke-width="5"/>'},
  ext_ap:{nome:'Extintor de água (AP)',curto:'Água',w:.4,bw:100,bh:100,svg:EXT('AP',36)},
  ext_co2:{nome:'Extintor de CO2',curto:'CO2',w:.4,bw:100,bh:100,svg:EXT('CO2',30)},
  ext_bc:{nome:'Extintor de pó BC',curto:'Pó BC',w:.4,bw:100,bh:100,svg:EXT('BC',36)},
@@ -1188,7 +1188,7 @@ async function exportDxf(){
  // símbolos PPCI (geometria simples, no layer de cada tipo)
  for(const p of Object.values(S.ppci||{})){const Y0=SYM[p.t];if(!Y0)continue;const k=Y0.w/Y0.bw,ro=(p.rot||0)*Math.PI/180,cs=Math.cos(ro),sn=Math.sin(ro);
   const T=(u,v)=>({x:p.x+k*(u*cs-v*sn),y:p.y+k*(u*sn+v*cs)}),rect=(x0,y0,x1,y1,ly)=>PL(ly,[T(x0,y0),T(x1,y0),T(x1,y1),T(x0,y1)],true),txt=(ly,u,v,h,s)=>TX(ly,T(u,v),h*k,s,p.rot||0);
-  if(p.t==='ilum'){rect(-14,-26,14,46,'ilum');CI('ilum',T(0,-36),10*k)}
+  if(p.t==='ilum'){rect(-10,-26,10,46,'ilum');CI('ilum',T(0,-36),10*k)}
   else if(p.t.startsWith('ext_')){CI('ext',T(0,0),44*k);const lb={ext_ap:'AP',ext_co2:'CO2',ext_bc:'BC',ext_abc:'ABC'}[p.t];txt('ext',0,0,lb.length>2?22:27,lb)}
   else if(p.t==='hid'){rect(-44,-44,44,44,'hid');txt('hid',0,0,30,'H')}
   else{rect(-60,-30,60,30,'sin');if(p.t==='s12')txt('sin',0,0,22,'SAÍDA');else{const sg=p.t==='s2'?1:-1;for(const[u1,v1,u2,v2]of[[-48,0,-10,0],[-48,0,-34,-13],[-48,0,-34,13]])LN('sin',T(sg*u1,v1),T(sg*u2,v2));txt('sin',sg*25,0,22,p.t.toUpperCase())}}}
