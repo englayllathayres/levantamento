@@ -16,6 +16,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--paper);color:var
 #app{position:fixed;inset:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
 #top{display:flex;align-items:center;gap:10px;padding:6px 10px;background:var(--bar);color:#fff}
 #bName{font-weight:700;font-size:18px;background:none;padding:0 6px;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#bPav{font-weight:700;font-size:15px;background:#e3eefc;color:#0d4fa8;border-radius:10px;padding:6px 12px;white-space:nowrap;max-width:28%;overflow:hidden;text-overflow:ellipsis}
+#pvList{list-style:none;margin:0;padding:0;display:grid;gap:8px}#pvList li{display:flex;gap:6px}#pvList li>button:first-child{flex:1;text-align:left}#pvList li.on>button:first-child{background:#1d6fe0;color:#fff}#pvList small{display:block;font-weight:400;font-size:13px;opacity:.8}
 #status{flex:1;font-size:15px;color:#c9d1d9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #status b{color:#fff}#status .w{color:#ffb4a1}
 button{font:inherit;min-height:48px;padding:0 16px;border-radius:12px;border:0;background:var(--bar2);color:#fff;cursor:pointer;touch-action:manipulation}
@@ -76,6 +78,7 @@ input{font:inherit;font-size:20px;padding:10px 12px;border:2px solid #c8ccd2;bor
  #print .tb{border-top:.4mm solid #000;padding-top:2mm;display:flex;flex-wrap:wrap;gap:1mm 8mm}
  #print .tb b{font-size:12pt}
  #print .lg{display:inline-flex;align-items:center;gap:1.5mm}#print .lg svg{height:5mm;width:auto}
+ #print .pg+.pg{break-before:page}
  #print .fp{break-before:page;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:4mm;height:186mm}
  #print .fp figure{margin:0;display:flex;flex-direction:column;min-height:0;border:.3mm solid #999;padding:2mm}
  #print .fp img{flex:1;min-height:0;width:100%;object-fit:contain}#print .fp figcaption{font-size:10pt;padding-top:1.5mm}
@@ -86,7 +89,7 @@ input{font:inherit;font-size:20px;padding:10px 12px;border:2px solid #c8ccd2;bor
 <body>
 <div id="app">
  <header id="top">
-  <button id="bName" title="Renomear levantamento">Levantamento</button>
+  <button id="bName" title="Renomear levantamento">Levantamento</button><button id="bPav" title="Trocar de pavimento">Térreo</button>
   <div id="status"></div>
   <button id="bMenu">Menu</button>
  </header>
@@ -142,6 +145,14 @@ input{font:inherit;font-size:20px;padding:10px 12px;border:2px solid #c8ccd2;bor
  </form>
 </div>
 
+<div id="pavs" class="modal" hidden>
+ <div class="sheet">
+  <h2>Pavimentos</h2>
+  <ul id="pvList"></ul>
+  <label class="tog"><input type="checkbox" id="pvGhost"> Mostrar o pavimento de baixo apagado (para alinhar as paredes)</label>
+  <div class="acts"><button id="pvNew" class="pri">+ Novo pavimento</button><button id="pvClose">Fechar</button></div>
+ </div>
+</div>
 <div id="menu" class="modal" hidden>
  <div class="sheet">
   <h2>Menu</h2>
@@ -203,7 +214,7 @@ const KEY='levantamento.v1';
 const stage=$('#stage'),cv=$('#cv'),ctx=cv.getContext('2d');
 
 /* ---------- estado ---------- */
-const blank=nome=>({id:'p'+Date.now().toString(36),nome,ref:'face',nid:1,nodes:{},walls:{},rooms:{},openings:{},notes:{},showNotes:true,ppci:{},fotos:{}});
+const blank=nome=>({id:'p'+Date.now().toString(36),nome,ref:'face',nid:1,nodes:{},walls:{},rooms:{},openings:{},notes:{},showNotes:true,ppci:{},fotos:{},pavs:[{id:'pv1',nome:'Térreo'}],pavAtual:'pv1'});
 let S=blank('Levantamento 1');
 let view={s:60,ox:200,oy:200};
 let tool='parede',curType='alv15',sel=null,selO=null,fingerDraw=false;
@@ -404,16 +415,53 @@ async function join(g){
 }
 const cmTxt=cm=>(cm<1?cm.toFixed(1):Math.round(cm)).toString().replace('.',',')+' cm';
 
+/* ---------- pavimentos ---------- */
+// o pavimento aberto fica nos campos de sempre (S.nodes, S.walls...); os outros ficam guardados em S.pavs[i].dados
+const PAVK=['nodes','walls','rooms','openings','notes','ppci','fotos'];
+function pavInit(){if(!Array.isArray(S.pavs)||!S.pavs.length){S.pavs=[{id:'pv1',nome:'Térreo'}];S.pavAtual='pv1'}if(!S.pavs.some(p=>p.id===S.pavAtual))S.pavAtual=S.pavs[0].id;const c=curPav();if(c.dados){PAVK.forEach(k=>S[k]=c.dados[k]||{});delete c.dados}}
+const curPav=()=>S.pavs.find(p=>p.id===S.pavAtual)||S.pavs[0];
+const pavData=p=>p.id===S.pavAtual?Object.fromEntries(PAVK.map(k=>[k,S[k]])):(p.dados||{});
+function pavSwap(id){if(id===S.pavAtual)return;const c=curPav(),n=S.pavs.find(p=>p.id===id);if(!n)return;
+ c.dados=Object.fromEntries(PAVK.map(k=>[k,S[k]]));PAVK.forEach(k=>S[k]=(n.dados&&n.dados[k])||{});delete n.dados;S.pavAtual=id}
+function pavGo(id){pavSwap(id);undo=[];redo=[];sel=selO=selS=selF=null;derive();fit();changed();toast('Pavimento: '+curPav().nome)}
+// pavimento de referência (o de baixo; no primeiro, o de cima)
+function ghostPav(){if(S.ghost===false||S.pavs.length<2)return null;const i=S.pavs.findIndex(p=>p.id===S.pavAtual);return S.pavs[i>0?i-1:1]}
+function ghostNode(p){const g=ghostPav();if(!g)return null;const ns=pavData(g).nodes||{};let best=null,bd=R();for(const k in ns){const d=len(sub(ns[k],p));if(d<bd){bd=d;best=ns[k]}}return best?{x:best.x,y:best.y}:null}
+function pavInfo(p){const d=pavData(p),nw=Object.keys(d.walls||{}).length;return nw+' parede'+(nw===1?'':'s')}
+function renderPavs(){const ul=$('#pvList');ul.innerHTML='';
+ S.pavs.forEach((p,i)=>{const li=document.createElement('li');li.className=p.id===S.pavAtual?'on':'';
+  const o=document.createElement('button');o.textContent=p.nome;const sm=document.createElement('small');sm.textContent=(p.id===S.pavAtual?'aberto agora · ':'')+pavInfo(p);o.append(sm);
+  o.onclick=()=>{$('#pavs').hidden=true;if(p.id!==S.pavAtual)pavGo(p.id)};
+  const up=document.createElement('button');up.textContent='↑';up.title='Subir na lista';up.disabled=i===0;up.onclick=()=>{S.pavs.splice(i-1,0,S.pavs.splice(i,1)[0]);changed();renderPavs()};
+  const rn=document.createElement('button');rn.textContent='Renomear';rn.onclick=async()=>{$('#pavs').hidden=true;const r=await ask({title:'Nome do pavimento',value:p.nome,check:v=>v.trim()?'':'Digite um nome.'});if(r){p.nome=r.value.trim();changed()}showPavs()};
+  const dl=document.createElement('button');dl.textContent='Apagar';dl.className='danger';dl.disabled=S.pavs.length<2;
+  dl.onclick=async()=>{$('#pavs').hidden=true;const ok=await ask({title:`Apagar "${p.nome}"?`,text:'As paredes, aberturas, símbolos, anotações e fotos desse pavimento saem do levantamento.',input:false,okText:'Apagar'});
+   if(ok){if(p.id===S.pavAtual)pavSwap(S.pavs[i===0?1:i-1].id);S.pavs=S.pavs.filter(x=>x!==p);undo=[];redo=[];sel=selO=selS=selF=null;derive();fit();changed()}showPavs()};
+  li.append(o,up,rn,dl);ul.append(li)})}
+function showPavs(){renderPavs();$('#pvGhost').checked=S.ghost!==false;$('#pavs').hidden=false}
+$('#bPav').onclick=showPavs;$('#pvClose').onclick=()=>$('#pavs').hidden=true;$('#pavs').onclick=e=>{if(e.target.id==='pavs')$('#pavs').hidden=true};
+$('#pvGhost').onchange=()=>{S.ghost=$('#pvGhost').checked;changed()};
+$('#pvNew').onclick=async()=>{$('#pavs').hidden=true;const c=curPav(),sug=S.pavs.length===1?'Pavimento superior':'Pavimento '+(S.pavs.length+1);
+ const r=await ask({title:'Novo pavimento',label:'Nome (ex.: Pavimento superior, Mezanino, Subsolo)',value:sug,check:v=>v.trim()?'':'Digite um nome.',
+  choices:[['copiar','Copiar as paredes do "'+c.nome+'"'],['branco','Começar em branco']]});
+ if(!r){showPavs();return}
+ const id='pv'+Date.now().toString(36),np={id,nome:r.value.trim(),dados:{}};
+ if(r.choice==='copiar')np.dados={nodes:JSON.parse(JSON.stringify(S.nodes)),walls:JSON.parse(JSON.stringify(S.walls))};
+ S.pavs.splice(S.pavs.indexOf(c)+1,0,np);pavGo(id);
+ toast(r.choice==='copiar'?'Paredes copiadas. Ajuste o que for diferente neste pavimento.':'Pavimento criado. O de baixo aparece apagado para você alinhar.')};
+
 /* ---------- encaixes ---------- */
 function nearNode(p,r,excl){let best=null,bd=r;for(const id in S.nodes){if(id===excl)continue;const d=len(sub(N(id),p));if(d<bd){bd=d;best=id}}return best}
 function nearWall(p,r){let best=null,bd=r;for(const w of Object.values(S.walls)){const{t,q}=projSeg(p,N(w.a),N(w.b));if(t<=0.001||t>=0.999)continue;const d=len(sub(q,p));if(d<bd){bd=d;best={kind:'wall',id:w.id,p:q}}}return best}
 function snapStart(p){
  const n=nearNode(p,R());if(n)return{kind:'node',id:n,p:{...N(n)}};
+ const gn=ghostNode(p);if(gn&&!nearWall(p,R()))return{kind:'free',p:gn};
  return nearWall(p,R())||{kind:'free',p:{x:g5(p.x),y:g5(p.y)}};
 }
 function snapEnd(st,p){
  const v=sub(p,st.p);if(len(v)<1e-6)return null;
  const n=nearNode(p,R(),st.kind==='node'?st.id:null);if(n)return{kind:'node',id:n,p:{...N(n)}};
+ {const gn=ghostNode(p);if(gn)return{kind:'free',p:gn}}
  const step=Math.PI/4,ang=Math.round(Math.atan2(v.y,v.x)/step)*step;
  const d={x:Math.round(Math.cos(ang)*1e9)/1e9,y:Math.round(Math.sin(ang)*1e9)/1e9};
  let e=add(st.p,mul(d,g5(Math.max(0,dot(v,d))))),guide=null;
@@ -469,6 +517,9 @@ function draw(){
  ctx.fillStyle='#fbfaf7';ctx.fillRect(0,0,W,H);
  drawGrid(W,H);
  const s=view.s,walls=Object.values(S.walls);
+ {const g=ghostPav();if(g){const d=pavData(g),ns=d.nodes||{};ctx.lineCap='square';ctx.strokeStyle='rgba(90,100,115,.32)';
+  for(const w of Object.values(d.walls||{})){const a=ns[w.a],b=ns[w.b];if(!a||!b)continue;ctx.lineWidth=Math.max(w.t*s,2);line(W2S(a),W2S(b))}
+  ctx.fillStyle='rgba(90,100,115,.55)';ctx.font='600 12px system-ui,sans-serif';ctx.textAlign='left';ctx.fillText('Por baixo, apagado: '+g.nome,12,H-14);ctx.textAlign='center'}}
  for(const rm of D.rooms){ctx.beginPath();rm.inner.forEach((p,i)=>{const q=W2S(p);i?ctx.lineTo(q.x,q.y):ctx.moveTo(q.x,q.y)});ctx.closePath();ctx.fillStyle='rgba(29,111,224,.07)';ctx.fill()}
  ctx.lineCap='butt';
  const sw=w=>Math.max(w.t*s,3);
@@ -601,7 +652,9 @@ async function shrink(file){
  cnv.getContext('2d').drawImage(src,0,0,cw,ch);
  return new Promise(res=>cnv.toBlob(b=>res(b),'image/jpeg',0.78));
 }
-const fotoNext=()=>Object.values(S.fotos||{}).reduce((m,f)=>Math.max(m,f.n||0),0)+1;
+const fotosDe=p=>{const out=[...Object.keys(p.fotos||{})];(p.pavs||[]).forEach(v=>{if(v.dados&&v.dados.fotos)out.push(...Object.keys(v.dados.fotos))});return out};
+const allFotos=()=>S.pavs.flatMap(p=>Object.values(pavData(p).fotos||{}).map(f=>({...f,pav:p.nome})));
+const fotoNext=()=>allFotos().reduce((m,f)=>Math.max(m,f.n||0),0)+1;
 function hitFoto(p){let best=null,bd=20;for(const f of Object.values(S.fotos||{})){const d=len(sub(W2S(f),p));if(d<bd){bd=d;best=f.id}}return best}
 function askFoto(target){pendF=target;$(fotoSrc==='gal'?'#fGal':'#fCam').click()}
 async function gotFoto(file){
@@ -625,7 +678,7 @@ $('#fClose').onclick=()=>{$('#fLeg').blur();selF=null;ui();draw()};
 $('#fThumb').onclick=()=>{const f=S.fotos[selF];if(!f||!$('#fThumb').src)return;$('#fBig').src=$('#fThumb').src;$('#fCap').textContent='Foto '+f.n+(f.leg?' · '+f.leg:'');$('#fview').hidden=false};
 $('#fview').onclick=()=>{$('#fview').hidden=true};
 // limpa do tablet as imagens que nenhum levantamento usa mais
-setTimeout(async()=>{try{const all=loadAll(),used=new Set();Object.values(all.projetos).forEach(p=>Object.keys(p.fotos||{}).forEach(k=>used.add(k)));Object.keys(S.fotos||{}).forEach(k=>used.add(k));
+setTimeout(async()=>{try{const all=loadAll(),used=new Set();Object.values(all.projetos).forEach(p=>fotosDe(p).forEach(k=>used.add(k)));fotosDe(S).forEach(k=>used.add(k));
  for(const k of await fkeys())if(!used.has(k))await fdel(k)}catch(e){}},8000);
 
 /* ---------- toques ---------- */
@@ -859,7 +912,7 @@ function ui(){
  const o=selO&&S.openings[selO];if(!o)selO=null;chips();
  $('#bRef').textContent='Cotas: '+(S.ref==='face'?'face a face':'eixo');
  $('#bUndo').disabled=!undo.length;$('#bRedo').disabled=!redo.length;
- $('#bName').textContent=S.nome;document.title=S.nome+' · Levantamento';
+ $('#bName').textContent=S.nome;$('#bPav').textContent=curPav().nome;document.title=S.nome+' · Levantamento';
  const tot=D.rooms.reduce((a,r)=>a+r.area,0),nw=Object.keys(S.walls).length;
  let st=nw?`<b>${D.rooms.length}</b> ambiente${D.rooms.length===1?'':'s'} fechado${D.rooms.length===1?'':'s'} · <b>${fmt(tot)} m²</b> úteis${D.built?' · <b>'+fmt(D.built)+' m²</b> construídos':''}`:'Desenhe as paredes com a S Pen. Dois dedos movem e dão zoom.';
  if(tool==='ppci')st='Escolha o símbolo na barra e toque na planta. Perto de uma parede ele encosta nela.';
@@ -910,11 +963,11 @@ function fit(){
 
 /* ---------- salvar ---------- */
 function loadAll(){try{return JSON.parse(localStorage.getItem(KEY))||{projetos:{}}}catch(e){return{projetos:{}}}}
-const coreSig=p=>JSON.stringify([p.nome,p.ref,p.nodes,p.walls,p.rooms,p.openings,p.notes,p.ppci,p.fotos]);
+const coreSig=p=>JSON.stringify([p.nome,p.ref,p.nodes,p.walls,p.rooms,p.openings,p.notes,p.ppci,p.fotos,p.pavs,p.pavAtual]);
 function saveNow(){try{const all=loadAll(),prev=all.projetos[S.id];S.atualizado=prev&&prev.atualizado&&coreSig(prev)===coreSig(S)?prev.atualizado:Date.now();if(prev&&prev.copiado&&!S.copiado)S.copiado=prev.copiado;all.projetos[S.id]=S;all.atual=S.id;all.dedo=fingerDraw;localStorage.setItem(KEY,JSON.stringify(all))}catch(e){toast('Não consegui salvar no tablet. Use "Baixar arquivo".')}}
 let saveT,dirty=false;function save(){dirty=true;clearTimeout(saveT);saveT=setTimeout(()=>{if(dirty){dirty=false;saveNow()}},300)}
 addEventListener('visibilitychange',()=>{if(document.hidden&&dirty){dirty=false;clearTimeout(saveT);saveNow()}});
-function openProject(p){S=Object.assign(blank(p.nome||'Levantamento'),p);undo=[];redo=[];sel=null;derive();fit();changed()}
+function openProject(p){S=Object.assign(blank(p.nome||'Levantamento'),p);pavInit();undo=[];redo=[];sel=null;derive();fit();changed()}
 function renderList(){
  const all=loadAll(),ps=Object.values(all.projetos).sort((a,b)=>(b.atualizado||0)-(a.atualizado||0));
  const ul=$('#mList');ul.innerHTML='';
@@ -952,7 +1005,7 @@ $('#mJson').onclick=async()=>{
  const d=new Date(),ds=String(d.getDate()).padStart(2,'0')+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+d.getFullYear();
  const data=scope==='todos'?{app:'levantamento',tipo:'todos',salvo:Date.now(),projetos:all.projetos}:{app:'levantamento',tipo:'um',salvo:Date.now(),...all.projetos[S.id]};
  // as imagens das fotos vão dentro do arquivo
- const ids=new Set();(scope==='todos'?Object.values(all.projetos):[all.projetos[S.id]]).forEach(p=>Object.keys((p&&p.fotos)||{}).forEach(k=>ids.add(k)));
+ const ids=new Set();(scope==='todos'?Object.values(all.projetos):[all.projetos[S.id]]).forEach(p=>{if(p)fotosDe(p).forEach(k=>ids.add(k))});
  if(ids.size){toast('Juntando '+ids.size+' foto'+(ids.size>1?'s':'')+'...');data.imagens={};
   for(const k of ids){try{const b=await fget(k);if(b)data.imagens[k]=await new Promise(res=>{const r=new FileReader();r.onload=()=>res(r.result);r.readAsDataURL(b)})}catch(e){}}}
  const how=await sendFile(JSON.stringify(data),scope==='todos'?'Levantamentos - '+ds:safeName(S.nome)+' - '+ds);
@@ -982,9 +1035,11 @@ $('#fImp').onchange=async()=>{const f=$('#fImp').files[0];$('#fImp').value='';if
 /* ---------- DXF (R12, metros, layers do padrão PPCI) ---------- */
 const DXL={par:['ARQ_Partes cortadas 1',254],esq:['ARQ_Partes cortadas 2',252],traj:['ARQ_Trajetórias',250],cota:['ARQ_Cotas',251],txt:['ARQ_Textos e indicações',7],
  hatch:['HATCH_Alvenaria',7],ext:['INC_EXTINTORES',1],hid:['INC_HIDRANT',1],ilum:['INC_ILUMIN',1],sin:['INC_SINALIZ',1],nota:['LEV_Anotações de obra',6],foto:['LEV_Fotos',4]};
-function exportDxf(){
- const walls=Object.values(S.walls);if(!walls.length){toast('Desenhe alguma parede antes');return}
- const E=[],f6=v=>(Math.round(v*1e6)/1e6).toString(),X=p=>f6(p.x),Y=p=>f6(-p.y);
+async function exportDxf(){
+ $('#menu').hidden=true;let quais='atual';
+ if(S.pavs.length>1){const r=await ask({title:'Exportar DXF',text:'Só um pavimento mantém as coordenadas reais: vinculando cada um no seu nível do Revit, eles ficam alinhados.',input:false,okText:'Exportar',
+  choices:[['atual','Só "'+curPav().nome+'"'],['todos','Todos os pavimentos, lado a lado']]});if(!r)return;quais=r.choice}
+ const E=[],f6=v=>(Math.round(v*1e6)/1e6).toString();let OX=0;const X=p=>f6(p.x+OX),Y=p=>f6(-p.y);
  const ent=(type,ly,pairs)=>{E.push('0',type,'8',DXL[ly][0]);for(const[k,v]of pairs)E.push(String(k),String(v))};
  const LN=(ly,a,b,col)=>ent('LINE',ly,[[10,X(a)],[20,Y(a)],[30,0],[11,X(b)],[21,Y(b)],[31,0],...(col?[[62,col]]:[])]);
  const PL=(ly,pts,closed,col)=>{ent('POLYLINE',ly,[[66,1],[10,0],[20,0],[30,0],[70,closed?1:0],...(col?[[62,col]]:[])]);for(const p of pts)E.push('0','VERTEX','8',DXL[ly][0],'10',X(p),'20',Y(p),'30','0');E.push('0','SEQEND','8',DXL[ly][0])};
@@ -992,6 +1047,11 @@ function exportDxf(){
  const TX=(ly,p,h,s,angDeg)=>ent('TEXT',ly,[[10,X(p)],[20,Y(p)],[30,0],[40,f6(h)],[1,String(s).replace(/[\r\n]+/g,' ')],[50,f6(-(angDeg||0))],[72,1],[73,2],[11,X(p)],[21,Y(p)],[31,0]]);
  const SO=(ly,a,b,cc,d)=>ent('SOLID',ly,[[10,X(a)],[20,Y(a)],[30,0],[11,X(b)],[21,Y(b)],[31,0],[12,X(d)],[22,Y(d)],[32,0],[13,X(cc)],[23,Y(cc)],[33,0]]);
  const dg=r=>r*180/Math.PI,rdA=d=>{let a=dg(Math.atan2(d.y,d.x));if(a>90.001)a-=180;else if(a<=-89.999)a+=180;return a};
+ const orig=S.pavAtual,lista=quais==='todos'?S.pavs.map(p=>p.id):[orig];let cursor=0,x0=1e9,y0=1e9,x1=-1e9,y1=-1e9,feitos=0;
+ for(const pid of lista){pavSwap(pid);derive();const walls=Object.values(S.walls);if(!walls.length)continue;feitos++;
+ const nx=Object.values(S.nodes).map(n=>n.x),ny=Object.values(S.nodes).map(n=>n.y),mnx=Math.min(...nx),mxx=Math.max(...nx),mny=Math.min(...ny),mxy=Math.max(...ny);
+ if(quais==='todos'){OX=cursor-mnx;cursor+=mxx-mnx+5;TX('txt',{x:(mnx+mxx)/2,y:mny-1.4},0.3,curPav().nome.toUpperCase(),0)}
+ x0=Math.min(x0,mnx+OX);x1=Math.max(x1,mxx+OX);y0=Math.min(y0,-mxy);y1=Math.max(y1,-mny+1.5);
  const ops=Object.values(S.openings).filter(o=>S.walls[o.wall]);
  const holes=w=>ops.filter(o=>o.wall===w.id).map(o=>opGeom(o));
  // linha de face menos os vãos das aberturas daquela parede
@@ -1025,7 +1085,7 @@ function exportDxf(){
    for(const sv of(tot?[0,F.Lf]:[0,...F.segs.map(g=>g.s1)])){const q=P(sv,o);LN('cota',sub(q,tk),add(q,tk))}
    for(const g of(tot?[{s0:0,s1:F.Lf}]:F.segs))TX('cota',add(P((g.s0+g.s1)/2,o),mul(up,0.08)),g.band?0.08:0.1,g.band?cmT(g.s1-g.s0):fmt(g.s1-g.s0),ang)}}
  // ambientes
- for(const r of D.rooms){TX('txt',{x:r.c.x,y:r.c.y-0.1},0.15,r.nome,0);TX('txt',add(r.c,{x:0,y:0.12}),0.1,fmt(r.area)+' m² · P '+fmt(r.per)+' m',0)}
+ for(const r of D.rooms){TX('txt',{x:r.c.x,y:r.c.y-0.1},0.15,r.nome,0);TX('txt',add(r.c,{x:0,y:0.12}),0.1,fmt(r.area)+' m2 - P '+fmt(r.per)+' m',0)}
  // símbolos PPCI (geometria simples, no layer de cada tipo)
  for(const p of Object.values(S.ppci||{})){const Y0=SYM[p.t];if(!Y0)continue;const k=Y0.w/Y0.bw,ro=(p.rot||0)*Math.PI/180,cs=Math.cos(ro),sn=Math.sin(ro);
   const T=(u,v)=>({x:p.x+k*(u*cs-v*sn),y:p.y+k*(u*sn+v*cs)}),rect=(x0,y0,x1,y1,ly)=>PL(ly,[T(x0,y0),T(x1,y0),T(x1,y1),T(x0,y1)],true),txt=(ly,u,v,h,s)=>TX(ly,T(u,v),h*k,s,p.rot||0);
@@ -1038,8 +1098,10 @@ function exportDxf(){
  // anotações à mão
  const INKC={verm:1,azul:5,preto:7,verde:3};
  if(S.showNotes!==false)for(const n of Object.values(S.notes||{})){const pts=[];for(let i=0;i<n.pts.length;i+=2)pts.push({x:n.pts[i],y:n.pts[i+1]});if(pts.length>1)PL('nota',pts,false,INKC[n.cor])}
+ }
+ pavSwap(orig);derive();draw();
+ if(!feitos){toast('Desenhe alguma parede antes');return}
  // monta o arquivo
- let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;Object.values(S.nodes).forEach(p=>{x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);y0=Math.min(y0,-p.y);y1=Math.max(y1,-p.y)});
  const H=['0','SECTION','2','HEADER','9','$ACADVER','1','AC1009','9','$DWGCODEPAGE','3','ANSI_1252','9','$EXTMIN','10',f6(x0-1),'20',f6(y0-1),'30','0','9','$EXTMAX','10',f6(x1+1),'20',f6(y1+1),'30','0','0','ENDSEC',
   '0','SECTION','2','TABLES','0','TABLE','2','LTYPE','70','1','0','LTYPE','2','CONTINUOUS','70','0','3','Solid line','72','65','73','0','40','0.0','0','ENDTAB',
   '0','TABLE','2','LAYER','70',String(Object.keys(DXL).length+1),'0','LAYER','2','0','70','0','62','7','6','CONTINUOUS'];
@@ -1047,15 +1109,15 @@ function exportDxf(){
  H.push('0','ENDTAB','0','ENDSEC','0','SECTION','2','ENTITIES');
  const txt=H.concat(E,['0','ENDSEC','0','EOF']).join('\r\n')+'\r\n';
  const bytes=new Uint8Array(txt.length);for(let i=0;i<txt.length;i++){const ch=txt.charCodeAt(i);bytes[i]=ch<256?ch:(ch===0x2013||ch===0x2014?45:63)}
- const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes],{type:'application/dxf'}));a.download=safeName(S.nome)+'.dxf';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
- $('#menu').hidden=true;toast('DXF salvo na pasta Downloads (unidade: metros)');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes],{type:'application/dxf'}));a.download=safeName(S.nome)+(S.pavs.length>1&&quais==='atual'?' - '+safeName(curPav().nome):'')+'.dxf';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+ toast('DXF salvo na pasta Downloads (unidade: metros)');
 }
 $('#mDxf').onclick=exportDxf;
 
 /* ---------- PDF ---------- */
 const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-function exportPdf(){
- const walls=Object.values(S.walls);if(!walls.length){toast('Desenhe alguma parede antes');return}
+function pdfPage(){
+ const walls=Object.values(S.walls);if(!walls.length)return null;
  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;const bp=Object.values(S.nodes).concat(Object.values(S.ppci||{}));if(S.showNotes!==false)Object.values(S.notes).forEach(n=>{for(let i=0;i<n.pts.length;i+=2)bp.push({x:n.pts[i],y:n.pts[i+1]})});Object.values(S.openings).forEach(o=>{if(S.walls[o.wall])opPrims(o).forEach(P=>{if(P.t==='l')bp.push(P.a,P.b)})});bp.forEach(p=>{x0=Math.min(x0,p.x);y0=Math.min(y0,p.y);x1=Math.max(x1,p.x);y1=Math.max(y1,p.y)});
  // margem de 20 mm no papel para as cotas externas e totais (depende da escala)
  const bw=x1-x0,bh=y1-y0,padOf=k=>20*k/1000;
@@ -1113,12 +1175,20 @@ function exportPdf(){
  Object.values(S.fotos||{}).forEach(f=>{const r=2.3/mm;o+=`<circle cx="${f.x}" cy="${f.y}" r="${r}" fill="#0b7285" stroke="#fff" stroke-width="${0.4/mm}"/><text x="${f.x}" y="${f.y}" font-size="${2.4/mm}" font-weight="bold" fill="#fff" text-anchor="middle" dominant-baseline="central">${f.n}</text>`});
  o+='</svg>';
  const tot=D.rooms.reduce((a,r)=>a+r.area,0),hoje=new Date().toLocaleDateString('pt-BR');
- $('#print').innerHTML=`<div class="dw">${o}</div><div class="tb"><b>${esc(S.nome)}</b><span>Levantamento arquitetônico</span><span>Data: ${hoje}</span><span>Escala 1:${sc} em A4</span><span>Cotas em metros, ${face?'face a face':'no eixo das paredes'}</span><span>Área útil total: ${fmt(tot)} m²</span><span>Área construída: ${fmt(D.built||0)} m²</span><span>Espessuras das paredes em cm</span>${sys.length?'<span>Legenda PPCI:</span>'+Object.keys(SYM).filter(k=>sys.some(x=>x.t===k)).map(k=>`<span class="lg">${symSVG(k)}${esc(SYM[k].nome)} × ${sys.filter(x=>x.t===k).length}</span>`).join(''):''}${ops.length?'<span>Aberturas: '+ops.sort((a,b)=>D.names[a.id].localeCompare(D.names[b.id],'pt',{numeric:true})).map(x=>esc(opText(x).trim())).join(' · ')+'</span>':''}${D.gaps.length?`<span>Atenção: ${D.gaps.length} ponta(s) sem fechar</span>`:''}</div>`;
+ const pageHTML=`<div class="dw">${o}</div><div class="tb"><b>${esc(S.nome)}</b>${S.pavs.length>1?'<b>'+esc(curPav().nome)+'</b>':''}<span>Levantamento arquitetônico</span><span>Data: ${hoje}</span><span>Escala 1:${sc} em A4</span><span>Cotas em metros, ${face?'face a face':'no eixo das paredes'}</span><span>Área útil total: ${fmt(tot)} m²</span><span>Área construída: ${fmt(D.built||0)} m²</span><span>Espessuras das paredes em cm</span>${sys.length?'<span>Legenda PPCI:</span>'+Object.keys(SYM).filter(k=>sys.some(x=>x.t===k)).map(k=>`<span class="lg">${symSVG(k)}${esc(SYM[k].nome)} × ${sys.filter(x=>x.t===k).length}</span>`).join(''):''}${ops.length?'<span>Aberturas: '+ops.sort((a,b)=>D.names[a.id].localeCompare(D.names[b.id],'pt',{numeric:true})).map(x=>esc(opText(x).trim())).join(' · ')+'</span>':''}${D.gaps.length?`<span>Atenção: ${D.gaps.length} ponta(s) sem fechar</span>`:''}</div>`;
+ return pageHTML;
+}
+function exportPdf(){
+ const orig=S.pavAtual,pages=[];
+ for(const p of S.pavs){pavSwap(p.id);derive();const h=pdfPage();if(h)pages.push(`<div class="pg">${h}</div>`)}
+ pavSwap(orig);derive();
+ if(!pages.length){toast('Desenhe alguma parede antes');return}
+ $('#print').innerHTML=pages.join('');
  $('#menu').hidden=true;
- const fl=Object.values(S.fotos||{}).sort((a,b)=>a.n-b.n);
+ const multi=S.pavs.length>1,fl=allFotos().sort((a,b)=>a.n-b.n);
  (async()=>{
   if(fl.length){$('#print .tb')&&$('#print .tb').insertAdjacentHTML('beforeend',`<span>Fotos: ${fl.length} (nas páginas seguintes)</span>`);
-   let h='';for(let i=0;i<fl.length;i+=4){h+='<div class="fp">';for(const f of fl.slice(i,i+4)){const u=await fotoURL(f.id).catch(()=>null);h+=`<figure>${u?`<img src="${u}" alt="">`:'<div style="flex:1;display:grid;place-items:center;color:#777">foto não encontrada neste tablet</div>'}<figcaption><b>Foto ${f.n}</b>${f.leg?' · '+esc(f.leg):''}</figcaption></figure>`}h+='</div>'}
+   let h='';for(let i=0;i<fl.length;i+=4){h+='<div class="fp">';for(const f of fl.slice(i,i+4)){const u=await fotoURL(f.id).catch(()=>null);h+=`<figure>${u?`<img src="${u}" alt="">`:'<div style="flex:1;display:grid;place-items:center;color:#777">foto não encontrada neste tablet</div>'}<figcaption><b>Foto ${f.n}</b>${multi?' · '+esc(f.pav):''}${f.leg?' · '+esc(f.leg):''}</figcaption></figure>`}h+='</div>'}
    $('#print').insertAdjacentHTML('beforeend',h);
    await Promise.all([...$('#print').querySelectorAll('.fp img')].map(im=>im.decode().catch(()=>{})))}
   setTimeout(()=>{try{window.print()}catch(e){toast('A impressão não abriu neste navegador')}},60);
@@ -1130,7 +1200,7 @@ $('#mPdf').onclick=exportPdf;
 new ResizeObserver(()=>draw()).observe(stage);
 const all=loadAll();fingerDraw=!!all.dedo;
 const last=all.atual&&all.projetos[all.atual];
-if(last)S=Object.assign(blank(last.nome),last);
+if(last)S=Object.assign(blank(last.nome),last);pavInit();
 derive();fit();draw();ui();
 if('serviceWorker'in navigator&&window.isSecureContext)navigator.serviceWorker.register('sw.js').catch(()=>{});
 // pede ao navegador para não apagar os levantamentos sozinho
