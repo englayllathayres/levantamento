@@ -170,7 +170,7 @@ const r3=v=>Math.round(v*1000)/1000;
 const EXT=(txt,fs)=>`<circle r="44" fill="#fff" stroke="#c4161c" stroke-width="7"/><text y="${fs*.36}" font-size="${fs}" font-weight="700" text-anchor="middle" fill="#c4161c" font-family="Arial,sans-serif">${txt}</text>`;
 const PLACA=(inner)=>`<rect x="-60" y="-30" width="120" height="60" rx="5" fill="#00843d"/>${inner}`;
 const SYM={
- ilum:{nome:'Iluminação de emergência',curto:'Ilum. emerg.',w:.4,bw:100,bh:100,svg:'<circle r="44" fill="#fff" stroke="#000" stroke-width="6"/><path d="M-31 -31L31 31M-31 31L31 -31" stroke="#000" stroke-width="6"/>'},
+ ilum:{nome:'Iluminação de emergência',curto:'Ilum. emerg.',w:.2,bw:40,bh:100,svg:'<rect x="-14" y="-26" width="28" height="72" fill="#e30613"/><circle cy="-36" r="10" fill="#fff" stroke="#e30613" stroke-width="5"/>'},
  ext_ap:{nome:'Extintor de água (AP)',curto:'Água',w:.4,bw:100,bh:100,svg:EXT('AP',36)},
  ext_co2:{nome:'Extintor de CO2',curto:'CO2',w:.4,bw:100,bh:100,svg:EXT('CO2',30)},
  ext_bc:{nome:'Extintor de pó BC',curto:'Pó BC',w:.4,bw:100,bh:100,svg:EXT('BC',36)},
@@ -209,6 +209,11 @@ const S2W=p=>({x:(p.x-view.ox)/view.s,y:(p.y-view.oy)/view.s});
 const wdir=w=>unit(sub(N(w.b),N(w.a)));
 const wlen=w=>len(sub(N(w.b),N(w.a)));
 const deg=id=>(D.adj[id]||[]).length;
+const cmT=t=>(Math.round(t*1000)/10+'').replace('.',',');
+// trecho da parede livre de portas/janelas para escrever a espessura
+function thickAt(w){const L=wlen(w);return[0.25,0.75,0.5].find(f=>!Object.values(S.openings).some(o=>o.wall===w.id&&f*L>o.off-0.2&&f*L<o.off+o.w+0.2))}
+// caixa do contorno externo, para as cotas totais
+const bbox=P=>P.reduce((b,p)=>({x0:Math.min(b.x0,p.x),y0:Math.min(b.y0,p.y),x1:Math.max(b.x1,p.x),y1:Math.max(b.y1,p.y)}),{x0:1e9,y0:1e9,x1:-1e9,y1:-1e9});
 const fmt=v=>(Math.round(v*100)/100).toFixed(2).replace('.',',');
 const g5=v=>Math.round(v/0.05)*0.05;
 const R=()=>22/view.s;
@@ -274,7 +279,7 @@ function derive(){
  for(const w of walls){adj[w.a].push({w,to:w.b});adj[w.b].push({w,to:w.a})}
  for(const id in adj){const p=N(id);adj[id].forEach(e=>{const q=N(e.to);e.ang=Math.atan2(q.y-p.y,q.x-p.x)});adj[id].sort((a,b)=>a.ang-b.ang)}
  D.adj=adj;
- const used=new Set(),rooms=[],side={};
+ const used=new Set(),rooms=[],side={},ext={},outers=[];
  for(const u in adj)for(const e of adj[u]){
   if(used.has(u+'>'+e.to+'>'+e.w.id))continue;
   const loop=[];let cu=u,ce=e,g=0;
@@ -283,13 +288,15 @@ function derive(){
    const v=ce.to,list=adj[v],i=list.findIndex(x=>x.to===cu&&x.w===ce.w);
    const nx=list[(i-1+list.length)%list.length];cu=v;ce=nx;
   }
-  const pts=loop.map(h=>N(h.n));
-  if(loop.length<3||shoelace(pts)<0.01)continue;
+  const pts=loop.map(h=>N(h.n)),A0=shoelace(pts);
+  if(loop.length<3||Math.abs(A0)<0.01)continue;
   const m=loop.length;
   const lines=loop.map((h,i)=>{const p=N(h.n),q=N(loop[(i+1)%m].n),d=unit(sub(q,p)),nr={x:-d.y,y:d.x},o=h.w.t/2;return{p:add(p,mul(nr,o)),d,nr,o}});
   const inner=loop.map((h,i)=>{const A=lines[(i-1+m)%m],B=lines[i],den=cross(A.d,B.d);
    if(Math.abs(den)<1e-9)return add(N(h.n),mul(B.nr,B.o));
    return add(A.p,mul(A.d,cross(sub(B.p,A.p),B.d)/den))});
+  // face externa do contorno: mesmo cálculo, deslocado para fora; dá as cotas externas e a área construída
+  if(A0<0){loop.forEach((h,i)=>{ext[h.w.id]={a:inner[i],b:inner[(i+1)%m],nr:lines[i].nr}});outers.push({poly:inner,area:Math.abs(shoelace(inner))});continue}
   loop.forEach(h=>{side[h.w.id]=h.n===h.w.a?1:-1});
   let per=0;for(let i=0;i<m;i++)per+=len(sub(inner[(i+1)%m],inner[i]));
   const key=loop.map(h=>h.n).sort().join(',');
@@ -297,7 +304,7 @@ function derive(){
  }
  rooms.sort((a,b)=>a.c.y-b.c.y||a.c.x-b.c.x);
  rooms.forEach((r,i)=>r.nome=S.rooms[r.key]||'Ambiente '+(i+1));
- D.rooms=rooms;D.side=side;
+ D.rooms=rooms;D.side=side;D.ext=ext;D.outers=outers;D.built=outers.reduce((s,o)=>s+o.area,0);
  // pontas soltas perto de fechar
  const gaps=[];
  for(const id in adj){if(adj[id].length!==1)continue;
@@ -384,7 +391,7 @@ let hatch=null;
 function hatchPat(){if(hatch)return hatch;const c=document.createElement('canvas');c.width=c.height=8;const x=c.getContext('2d');x.fillStyle='#8a3320';x.fillRect(0,0,8,8);x.strokeStyle='#e9b8a6';x.lineWidth=1.4;x.beginPath();x.moveTo(-2,10);x.lineTo(10,-2);x.moveTo(-2,2);x.lineTo(2,-2);x.moveTo(6,10);x.lineTo(10,6);x.stroke();return hatch=ctx.createPattern(c,'repeat')}
 const line=(p,q)=>{ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.stroke()};
 function rrect(x,y,w,h,r){ctx.beginPath();if(ctx.roundRect)ctx.roundRect(x,y,w,h,r);else ctx.rect(x,y,w,h)}
-function pill(txt,cx,cy,ang,bg,fg,bd){const tw=ctx.measureText(txt).width,hw=tw/2+9,hh=14;ctx.save();ctx.translate(cx,cy);ctx.rotate(ang);rrect(-hw,-hh,hw*2,hh*2,9);ctx.fillStyle=bg;ctx.fill();ctx.strokeStyle=bd;ctx.lineWidth=1.2;ctx.stroke();ctx.fillStyle=fg;ctx.fillText(txt,0,1);ctx.restore();return{hw,hh}}
+function pill(txt,cx,cy,ang,bg,fg,bd,hh=14){const tw=ctx.measureText(txt).width,hw=tw/2+hh*.65;ctx.save();ctx.translate(cx,cy);ctx.rotate(ang);rrect(-hw,-hh,hw*2,hh*2,9);ctx.fillStyle=bg;ctx.fill();ctx.strokeStyle=bd;ctx.lineWidth=1.2;ctx.stroke();ctx.fillStyle=fg;ctx.fillText(txt,0,1);ctx.restore();return{hw,hh}}
 function wallSeg(w){const d=wdir(w),ea=deg(w.a)>1?w.t/2:0,eb=deg(w.b)>1?w.t/2:0;return[W2S(sub(N(w.a),mul(d,ea))),W2S(add(N(w.b),mul(d,eb)))]}
 function inkPath(p,toS){const a=toS(p[0],p[1]);ctx.beginPath();ctx.moveTo(a.x,a.y);
  if(p.length===2){ctx.lineTo(a.x+.01,a.y);return}
@@ -447,6 +454,27 @@ function draw(){
   const cx=(a1.x+a2.x)/2,cy=(a1.y+a2.y)/2,on=w.id===sel;
   const{hw,hh}=pill(fmt(L-da-db),cx,cy,ang,on?'#1d6fe0':'#fff',on?'#fff':'#1b1f24',on?'#1d6fe0':'#9aa3ad');
   D.labels.push({k:'w',id:w.id,cx,cy,ang,hw,hh});
+ }
+ const normA=d=>{let a=Math.atan2(d.y,d.x);if(a>Math.PI/2+1e-6)a-=Math.PI;else if(a<=-Math.PI/2+1e-6)a+=Math.PI;return a};
+ // cotas externas: face de fora de cada parede do contorno
+ for(const w of walls){const E=D.ext[w.id];if(!E)continue;const L=len(sub(E.b,E.a));if(L*s<30)continue;
+  const d=unit(sub(E.b,E.a)),off=56/s,a1=W2S(add(E.a,mul(E.nr,off))),a2=W2S(add(E.b,mul(E.nr,off)));
+  ctx.strokeStyle='#7a828c';ctx.lineWidth=1;line(a1,a2);
+  for(const P of[E.a,E.b])line(W2S(add(P,mul(E.nr,6/s))),W2S(add(P,mul(E.nr,off+6/s))));
+  const tk=mul(unit({x:d.x-d.y,y:d.y+d.x}),5);for(const a of[a1,a2])line(sub(a,tk),add(a,tk));
+  const ang=normA(d),cx=(a1.x+a2.x)/2,cy=(a1.y+a2.y)/2;ctx.font='600 15px system-ui,sans-serif';
+  const{hw,hh}=pill(fmt(L),cx,cy,ang,'#eef2f7','#1b1f24','#7a828c');D.labels.push({k:'x',id:w.id,cx,cy,ang,hw,hh});
+ }
+ // cotas totais do contorno
+ for(const O of D.outers){const b=bbox(O.poly),gap=100/s;ctx.font='700 15px system-ui,sans-serif';
+  for(const[p1,p2,ang]of[[{x:b.x0,y:b.y0-gap},{x:b.x1,y:b.y0-gap},0],[{x:b.x0-gap,y:b.y0},{x:b.x0-gap,y:b.y1},Math.PI/2]]){
+   const a1=W2S(p1),a2=W2S(p2),L=len(sub(p2,p1));if(L*s<40)continue;ctx.strokeStyle='#1b1f24';ctx.lineWidth=1;line(a1,a2);
+   const dd=unit(sub(a2,a1)),tk=mul(unit({x:dd.x-dd.y,y:dd.y+dd.x}),6);for(const a of[a1,a2])line(sub(a,tk),add(a,tk));
+   pill('Total '+fmt(L),(a1.x+a2.x)/2,(a1.y+a2.y)/2,ang,'#1b1f24','#fff','#1b1f24')}}
+ // espessura escrita em cada parede (cm)
+ for(const w of walls){const L=wlen(w);if(L*s<60)continue;const f=thickAt(w);if(f===undefined)continue;
+  const d=wdir(w),c=W2S(add(N(w.a),mul(d,f*L))),ang=normA(d);ctx.font='700 12px system-ui,sans-serif';
+  const{hw,hh}=pill(cmT(w.t),c.x,c.y,ang,'#fff','#7a2a12','#c4502f',10);D.labels.push({k:'t',id:w.id,cx:c.x,cy:c.y,ang,hw,hh});
  }
  // etiquetas das aberturas (lado de fora do ambiente) e distâncias até os cantos da abertura escolhida
  for(const o of Object.values(S.openings)){const g=opGeom(o);if(o.w*s<14)continue;
@@ -568,6 +596,8 @@ function tap(p){
  for(const L of D.labels){const dx=p.x-L.cx,dy=p.y-L.cy,c=Math.cos(-L.ang),s=Math.sin(-L.ang),lx=dx*c-dy*s,ly=dx*s+dy*c;
   if(Math.abs(lx)<L.hw+8&&Math.abs(ly)<L.hh+8){
    if(L.k==='w'){sel=L.id;selO=selS=null;ui();draw();editCota(S.walls[L.id])}
+   else if(L.k==='x'){sel=L.id;selO=selS=null;ui();draw();editExt(S.walls[L.id])}
+   else if(L.k==='t'){sel=L.id;selO=selS=null;ui();draw();editThick(S.walls[L.id])}
    else{selO=L.id;sel=selS=null;ui();draw();editOpDim(S.openings[L.id],L.k)}
    return}}
  for(const G of D.gapHits)if(inBox(p,G)){join(G.g);return}
@@ -644,6 +674,27 @@ async function editOpDim(o,k){
  if(k==='ow'){o.off+=(o.w-n)/2;o.w=n}else if(k==='ol')o.off=n+q.da;else o.off=q.L-q.db-n-o.w;
  changed();
 }
+// muda a espessura; parede do contorno engrossa só para fora, para não mexer na medida interna (a da trena)
+function setThick(w,t){
+ const E=D.ext[w.id],dt=t-w.t,u=wdir(w);
+ const free=n=>!wallsAt(n).some(o=>o!==w&&Math.abs(cross(u,wdir(o)))<1e-3);
+ if(E&&Math.abs(dt)>1e-6&&free(w.a)&&free(w.b)){const v=mul(E.nr,dt/2);for(const n of[w.a,w.b]){S.nodes[n].x+=v.x;S.nodes[n].y+=v.y}}
+ w.t=t;
+}
+async function editExt(w){
+ const E=w&&D.ext[w.id];if(!E)return;const cur=len(sub(E.b,E.a));
+ const r=await ask({title:'Cota externa',label:'Medida pela face de fora da parede, em metros',value:fmt(cur),mode:'decimal',unit:'m',
+  choices:[['b','Mover a ponta final'],['a','Mover a ponta inicial']],
+  check:v=>{const n=num(v);if(!(n>0.05))return'Digite uma medida maior que 5 cm.';if(n>500)return'Medida grande demais.';return''}});
+ if(!r||!S.walls[w.id])return;const ax=wlen(w)+num(r.value)-cur;if(ax<0.05){toast('A parede ficaria pequena demais');return}
+ setLength(w,S.ref==='face'?ax-ded(w):ax,r.choice);
+}
+async function editThick(w){
+ if(!w)return;
+ const r=await ask({title:'Espessura da parede',label:'Em centímetros, como mediu na obra (ex.: 12, 14, 15)',value:cmT(w.t),mode:'decimal',unit:'cm',
+  check:v=>{const n=parseFloat(String(v).replace(',','.'));if(!(n>=0.5&&n<=100))return'Digite entre 0,5 e 100 cm.';return''}});
+ if(!r||!S.walls[w.id])return;snap();setThick(w,parseFloat(String(r.value).replace(',','.'))/100);changed();
+}
 async function renameRoom(r){
  const v=await ask({title:'Nome do ambiente',label:'Ex.: Sala, Cozinha, Quarto 1',value:r.nome,check:v=>v.trim()?'':'Digite um nome.'});
  if(v){snap();S.rooms[r.key]=v.value.trim();changed()}
@@ -673,7 +724,7 @@ $('#types').onclick=e=>{const b=e.target.closest('button');if(!b)return;
   if(k==='grossa'){ink.grossa=!ink.grossa;ink.borracha=false}else if(k==='borracha')ink.borracha=!ink.borracha;
   else if(k==='ver'){S.showNotes=S.showNotes===false;changed()}else clearNotes();
   ui();return}
- if(b.dataset.type){const k=b.dataset.type;if(sel&&S.walls[sel]){snap();S.walls[sel].type=k;S.walls[sel].t=TYPES[k].t;changed()}curType=k}
+ if(b.dataset.type){const k=b.dataset.type;if(sel&&S.walls[sel]){snap();S.walls[sel].type=k;setThick(S.walls[sel],TYPES[k].t);changed()}curType=k}
  else{const cat=b.dataset.cat,k=b.dataset.pre,P=PRE[cat][k],o=selO&&S.openings[selO];curPre[cat]=k;
   if(o){snap();o.pre=k;o.kind=P.kind;o.h=P.h;o.peit=P.peit||0;o.off+=(o.w-P.w)/2;o.w=P.w;changed()}}
  ui()};
@@ -694,7 +745,7 @@ $('#zFit').onclick=()=>{fit();draw()};
 $('#pClose').onclick=()=>{sel=null;ui();draw()};
 $('#pCota').onclick=()=>editCota(S.walls[sel]);
 $('#pDel').onclick=()=>{if(!S.walls[sel])return;snap();delete S.walls[sel];sel=null;cleanup();changed()};
-$('#pT').onchange=()=>{const w=S.walls[sel],n=num($('#pT').value)/100;if(!w||!(n>0.001&&n<2)){ui();return}snap();w.t=n;changed()};
+$('#pT').onchange=()=>{const w=S.walls[sel],n=num($('#pT').value)/100;if(!w||!(n>0.001&&n<2)){ui();return}snap();setThick(w,n);changed()};
 $('#bName').onclick=async()=>{const v=await ask({title:'Nome do levantamento',label:'Ex.: Apto 302 – Rua das Flores',value:S.nome,check:v=>v.trim()?'':'Digite um nome.'});if(v){S.nome=v.value.trim();changed()}};
 addEventListener('keydown',e=>{
  if(!$('#dlg').hidden||e.target.tagName==='INPUT')return;
@@ -713,7 +764,7 @@ function ui(){
  $('#bUndo').disabled=!undo.length;$('#bRedo').disabled=!redo.length;
  $('#bName').textContent=S.nome;document.title=S.nome+' · Levantamento';
  const tot=D.rooms.reduce((a,r)=>a+r.area,0),nw=Object.keys(S.walls).length;
- let st=nw?`<b>${D.rooms.length}</b> ambiente${D.rooms.length===1?'':'s'} fechado${D.rooms.length===1?'':'s'} · <b>${fmt(tot)} m²</b> úteis`:'Desenhe as paredes com a S Pen. Dois dedos movem e dão zoom.';
+ let st=nw?`<b>${D.rooms.length}</b> ambiente${D.rooms.length===1?'':'s'} fechado${D.rooms.length===1?'':'s'} · <b>${fmt(tot)} m²</b> úteis${D.built?' · <b>'+fmt(D.built)+' m²</b> construídos':''}`:'Desenhe as paredes com a S Pen. Dois dedos movem e dão zoom.';
  if(tool==='ppci')st='Escolha o símbolo na barra e toque na planta. Perto de uma parede ele encosta nela.';
  else if(tool==='nota')st=ink.borracha?'Borracha: passe a caneta sobre o traço que quer apagar.':'Escreva com a S Pen. Dois dedos movem e dão zoom.';
  else if(nw&&(tool==='porta'||tool==='janela'))st=`Toque numa parede para colocar ${tool==='porta'?'a porta':'a janela'}. Arraste com a caneta para mudar de lugar.`;
@@ -754,7 +805,7 @@ function fit(){
  if(!ids.length&&!nts.length&&!sys.length){view={s:60,ox:W/2,oy:H/2};return}
  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;const pts=ids.map(N).concat(sys);nts.forEach(n=>{for(let i=0;i<n.pts.length;i+=2)pts.push({x:n.pts[i],y:n.pts[i+1]})});Object.values(S.openings).forEach(o=>{if(S.walls[o.wall])opPrims(o).forEach(P=>{if(P.t==='l')pts.push(P.a,P.b)})});
  pts.forEach(p=>{x0=Math.min(x0,p.x);y0=Math.min(y0,p.y);x1=Math.max(x1,p.x);y1=Math.max(y1,p.y)});
- const s=Math.min(2000,Math.max(4,Math.min((W-160)/Math.max(x1-x0,1),(H-160)/Math.max(y1-y0,1))));
+ const s=Math.min(2000,Math.max(4,Math.min((W-300)/Math.max(x1-x0,1),(H-300)/Math.max(y1-y0,1))));
  view={s,ox:W/2-(x0+x1)/2*s,oy:H/2-(y0+y1)/2*s};
 }
 
@@ -792,8 +843,10 @@ const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 function exportPdf(){
  const walls=Object.values(S.walls);if(!walls.length){toast('Desenhe alguma parede antes');return}
  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;const bp=Object.values(S.nodes).concat(Object.values(S.ppci||{}));if(S.showNotes!==false)Object.values(S.notes).forEach(n=>{for(let i=0;i<n.pts.length;i+=2)bp.push({x:n.pts[i],y:n.pts[i+1]})});Object.values(S.openings).forEach(o=>{if(S.walls[o.wall])opPrims(o).forEach(P=>{if(P.t==='l')bp.push(P.a,P.b)})});bp.forEach(p=>{x0=Math.min(x0,p.x);y0=Math.min(y0,p.y);x1=Math.max(x1,p.x);y1=Math.max(y1,p.y)});
- const pad=0.9;x0-=pad;y0-=pad;x1+=pad;y1+=pad;const wM=x1-x0,hM=y1-y0;
- const sc=[20,25,50,75,100,125,150,200,250,500,1000,2000].find(k=>wM*1000/k<=275&&hM*1000/k<=170)||2000,mm=1000/sc;
+ // margem de 20 mm no papel para as cotas externas e totais (depende da escala)
+ const bw=x1-x0,bh=y1-y0,padOf=k=>20*k/1000;
+ const sc=[20,25,50,75,100,125,150,200,250,500,1000,2000].find(k=>(bw+2*padOf(k))*1000/k<=275&&(bh+2*padOf(k))*1000/k<=170)||2000,mm=1000/sc,pad=padOf(sc);
+ x0-=pad;y0-=pad;x1+=pad;y1+=pad;const wM=x1-x0,hM=y1-y0;
  const fs=2.4/mm,lw=0.18/mm,face=S.ref==='face';
  let o=`<svg xmlns="http://www.w3.org/2000/svg" width="${wM*mm}mm" height="${hM*mm}mm" viewBox="${x0} ${y0} ${wM} ${hM}" font-family="Arial,sans-serif">
 <defs><pattern id="h20" patternUnits="userSpaceOnUse" width="${1.4/mm}" height="${1.4/mm}" patternTransform="rotate(45)"><rect width="${1.4/mm}" height="${1.4/mm}" fill="#fff"/><line x1="0" y1="0" x2="0" y2="${1.4/mm}" stroke="#000" stroke-width="${lw}"/></pattern></defs>`;
@@ -819,6 +872,17 @@ function exportPdf(){
   const c=add(mul(add(a1,a2),.5),mul(nr,0.4*fs)),up=mul(nr,0);
   o+=`<text x="${c.x+up.x}" y="${c.y+up.y}" font-size="${fs}" text-anchor="middle" dominant-baseline="middle" transform="rotate(${ang} ${c.x} ${c.y})" stroke="#fff" stroke-width="${fs*.35}" paint-order="stroke">${fmt(L-da-db)}</text>`;
  });
+ const dimP=(a1,a2,d,txt,fsz,bold)=>{const tk=mul(unit({x:d.x-d.y,y:d.y+d.x}),1/mm);let ang=Math.atan2(d.y,d.x)*180/Math.PI;if(ang>90.001)ang-=180;else if(ang<=-89.999)ang+=180;const c=mul(add(a1,a2),.5);
+  return`<path d="M${a1.x} ${a1.y}L${a2.x} ${a2.y}M${a1.x-tk.x} ${a1.y-tk.y}L${a1.x+tk.x} ${a1.y+tk.y}M${a2.x-tk.x} ${a2.y-tk.y}L${a2.x+tk.x} ${a2.y+tk.y}" stroke="#000" stroke-width="${lw}" fill="none"/><text x="${c.x}" y="${c.y}" font-size="${fsz}"${bold?' font-weight="bold"':''} text-anchor="middle" dominant-baseline="middle" transform="rotate(${ang} ${c.x} ${c.y})" stroke="#fff" stroke-width="${fsz*.35}" paint-order="stroke">${txt}</text>`};
+ // cotas externas
+ walls.forEach(w=>{const E=D.ext[w.id];if(!E)return;const d=unit(sub(E.b,E.a)),off=9/mm,a1=add(E.a,mul(E.nr,off)),a2=add(E.b,mul(E.nr,off));
+  o+=`<path d="M${E.a.x+E.nr.x/mm} ${E.a.y+E.nr.y/mm}L${a1.x+E.nr.x/mm} ${a1.y+E.nr.y/mm}M${E.b.x+E.nr.x/mm} ${E.b.y+E.nr.y/mm}L${a2.x+E.nr.x/mm} ${a2.y+E.nr.y/mm}" stroke="#000" stroke-width="${lw*.7}"/>`+dimP(a1,a2,d,fmt(len(sub(E.b,E.a))),fs,false)});
+ // cotas totais
+ D.outers.forEach(O=>{const b=bbox(O.poly),g=15/mm;
+  o+=dimP({x:b.x0,y:b.y0-g},{x:b.x1,y:b.y0-g},{x:1,y:0},'Total '+fmt(b.x1-b.x0),fs,true)+dimP({x:b.x0-g,y:b.y0},{x:b.x0-g,y:b.y1},{x:0,y:1},'Total '+fmt(b.y1-b.y0),fs,true)});
+ // espessuras (cm) escritas sobre a parede
+ walls.forEach(w=>{const f=thickAt(w);if(f===undefined)return;const d=wdir(w),c=add(N(w.a),mul(d,f*wlen(w)));let ang=Math.atan2(d.y,d.x)*180/Math.PI;if(ang>90.001)ang-=180;else if(ang<=-89.999)ang+=180;
+  o+=`<text x="${c.x}" y="${c.y}" font-size="${fs*.75}" font-weight="bold" text-anchor="middle" dominant-baseline="middle" transform="rotate(${ang} ${c.x} ${c.y})" fill="#000" stroke="#fff" stroke-width="${fs*.3}" paint-order="stroke">${cmT(w.t)}</text>`});
  D.rooms.forEach(r=>{o+=`<text x="${r.c.x}" y="${r.c.y-fs*.6}" font-size="${fs*1.2}" font-weight="bold" text-anchor="middle">${esc(r.nome)}</text><text x="${r.c.x}" y="${r.c.y+fs*.9}" font-size="${fs}" text-anchor="middle">${fmt(r.area)} m² · P ${fmt(r.per)} m</text>`});
  const sys=Object.values(S.ppci||{}).filter(x=>SYM[x.t]);
  sys.forEach(x=>{const t=SYM[x.t];o+=`<g transform="translate(${x.x} ${x.y}) rotate(${x.rot||0}) scale(${t.w/t.bw})">${t.svg}</g>`});
@@ -826,7 +890,7 @@ function exportPdf(){
   o+=`<path d="${d}" fill="none" stroke="${(INK[n.cor]||INK.verm).cor}" stroke-width="${Math.min(1.2/mm,Math.max(0.25/mm,n.w))}" stroke-linecap="round" stroke-linejoin="round"/>`});
  o+='</svg>';
  const tot=D.rooms.reduce((a,r)=>a+r.area,0),hoje=new Date().toLocaleDateString('pt-BR');
- $('#print').innerHTML=`<div class="dw">${o}</div><div class="tb"><b>${esc(S.nome)}</b><span>Levantamento arquitetônico</span><span>Data: ${hoje}</span><span>Escala 1:${sc} em A4</span><span>Cotas em metros, ${face?'face a face':'no eixo das paredes'}</span><span>Área útil total: ${fmt(tot)} m²</span>${sys.length?'<span>Legenda PPCI:</span>'+Object.keys(SYM).filter(k=>sys.some(x=>x.t===k)).map(k=>`<span class="lg">${symSVG(k)}${esc(SYM[k].nome)} × ${sys.filter(x=>x.t===k).length}</span>`).join(''):''}${ops.length?'<span>Aberturas: '+ops.sort((a,b)=>D.names[a.id].localeCompare(D.names[b.id],'pt',{numeric:true})).map(x=>esc(opText(x).trim())).join(' · ')+'</span>':''}${D.gaps.length?`<span>Atenção: ${D.gaps.length} ponta(s) sem fechar</span>`:''}</div>`;
+ $('#print').innerHTML=`<div class="dw">${o}</div><div class="tb"><b>${esc(S.nome)}</b><span>Levantamento arquitetônico</span><span>Data: ${hoje}</span><span>Escala 1:${sc} em A4</span><span>Cotas em metros, ${face?'face a face':'no eixo das paredes'}</span><span>Área útil total: ${fmt(tot)} m²</span><span>Área construída: ${fmt(D.built||0)} m²</span><span>Espessuras das paredes em cm</span>${sys.length?'<span>Legenda PPCI:</span>'+Object.keys(SYM).filter(k=>sys.some(x=>x.t===k)).map(k=>`<span class="lg">${symSVG(k)}${esc(SYM[k].nome)} × ${sys.filter(x=>x.t===k).length}</span>`).join(''):''}${ops.length?'<span>Aberturas: '+ops.sort((a,b)=>D.names[a.id].localeCompare(D.names[b.id],'pt',{numeric:true})).map(x=>esc(opText(x).trim())).join(' · ')+'</span>':''}${D.gaps.length?`<span>Atenção: ${D.gaps.length} ponta(s) sem fechar</span>`:''}</div>`;
  $('#menu').hidden=true;
  setTimeout(()=>{try{window.print()}catch(e){toast('A impressão não abriu neste navegador')}},60);
 }
