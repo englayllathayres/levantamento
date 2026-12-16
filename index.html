@@ -212,7 +212,7 @@ const r3=v=>Math.round(v*1000)/1000;
 const EXT=(txt,fs)=>`<circle r="44" fill="#fff" stroke="#c4161c" stroke-width="7"/><text y="${fs*.36}" font-size="${fs}" font-weight="700" text-anchor="middle" fill="#c4161c" font-family="Arial,sans-serif">${txt}</text>`;
 const PLACA=(inner)=>`<rect x="-60" y="-30" width="120" height="60" rx="5" fill="#00843d"/>${inner}`;
 const SYM={
- ilum:{nome:'Iluminação de emergência',curto:'Ilum. emerg.',w:.1,bw:40,bh:100,svg:'<rect x="-10" y="-26" width="20" height="72" fill="#e30613"/><circle cy="-36" r="10" fill="#fff" stroke="#e30613" stroke-width="5"/>'},
+ ilum:{nome:'Iluminação de emergência',curto:'Ilum. emerg.',w:.1,bw:40,bh:100,minPx:5,svg:'<rect x="-10" y="-26" width="20" height="72" fill="#e30613"/><circle cy="-36" r="10" fill="#fff" stroke="#e30613" stroke-width="5"/>'},
  ext_ap:{nome:'Extintor de água (AP)',curto:'Água',w:.4,bw:100,bh:100,svg:EXT('AP',36)},
  ext_co2:{nome:'Extintor de CO2',curto:'CO2',w:.4,bw:100,bh:100,svg:EXT('CO2',30)},
  ext_bc:{nome:'Extintor de pó BC',curto:'Pó BC',w:.4,bw:100,bh:100,svg:EXT('BC',36)},
@@ -636,7 +636,7 @@ function draw(){
   D.gapHits.push({g,x:cx+40-hw,y:cy-hh,w:hw*2,h:hh*2});
  }
  // símbolos de PPCI
- for(const sy of Object.values(S.ppci||{})){const t=SYM[sy.t];if(!t)continue;const im=getImg(sy.t),c=W2S(sy),k=Math.max(1,18/(t.w*s)),w=t.w*s*k,h=symH(sy.t)*s*k;
+ for(const sy of Object.values(S.ppci||{})){const t=SYM[sy.t];if(!t)continue;const im=getImg(sy.t),c=W2S(sy),k=Math.max(1,(t.minPx||18)/(t.w*s)),w=t.w*s*k,h=symH(sy.t)*s*k;
   ctx.save();ctx.translate(c.x,c.y);ctx.rotate((sy.rot||0)*Math.PI/180);
   if(sy.id===selS){rrect(-w/2-6,-h/2-6,w+12,h+12,8);ctx.fillStyle='rgba(29,111,224,.18)';ctx.fill();ctx.strokeStyle='#1d6fe0';ctx.lineWidth=2;ctx.stroke()}
   if(im.complete&&im.naturalWidth)ctx.drawImage(im,-w/2,-h/2,w,h);ctx.restore()}
@@ -852,7 +852,7 @@ function tap(p){
  sel=best;selO=selS=null;ui();draw();
 }
 function hitSym(p){let best=null;
- for(const sy of Object.values(S.ppci||{})){const t=SYM[sy.t];if(!t)continue;const c=W2S(sy),k=Math.max(1,18/(t.w*view.s)),hw=t.w*view.s*k/2+8,hh=symH(sy.t)*view.s*k/2+8;
+ for(const sy of Object.values(S.ppci||{})){const t=SYM[sy.t];if(!t)continue;const c=W2S(sy),k=Math.max(1,(t.minPx||18)/(t.w*view.s)),hw=Math.max(t.w*view.s*k/2+8,16),hh=Math.max(symH(sy.t)*view.s*k/2+8,16);
   const a=-(sy.rot||0)*Math.PI/180,dx=p.x-c.x,dy=p.y-c.y,lx=dx*Math.cos(a)-dy*Math.sin(a),ly=dx*Math.sin(a)+dy*Math.cos(a);
   if(Math.abs(lx)<hw&&Math.abs(ly)<hh)best=sy.id}
  return best}
