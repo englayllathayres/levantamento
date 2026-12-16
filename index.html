@@ -62,6 +62,10 @@ input{font:inherit;font-size:20px;padding:10px 12px;border:2px solid #c8ccd2;bor
 #mList small{color:#5b636d;display:block;font-size:13px}#mList small.bk{color:#b3261e;font-weight:600}#mList small.bk.ok{color:#1e7a3c;font-weight:400}
 #toast{position:fixed;left:50%;bottom:120px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:12px 18px;border-radius:12px;z-index:20;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
 #toast.show{opacity:1}
+#fThumb{width:100%;max-height:220px;object-fit:contain;background:#111;border-radius:10px;cursor:zoom-in;min-height:60px}
+#fLeg{flex:1;font-size:16px;padding:10px;border:1px solid #c9ced4;border-radius:10px;min-width:0}
+#fview{position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:16px}
+#fview img{max-width:100%;max-height:calc(100% - 50px);object-fit:contain}#fview p{color:#fff;font:600 16px system-ui,sans-serif;margin:0;text-align:center}
 #print{display:none}
 @media print{
  @page{size:A4 landscape;margin:10mm}
@@ -72,6 +76,9 @@ input{font:inherit;font-size:20px;padding:10px 12px;border:2px solid #c8ccd2;bor
  #print .tb{border-top:.4mm solid #000;padding-top:2mm;display:flex;flex-wrap:wrap;gap:1mm 8mm}
  #print .tb b{font-size:12pt}
  #print .lg{display:inline-flex;align-items:center;gap:1.5mm}#print .lg svg{height:5mm;width:auto}
+ #print .fp{break-before:page;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:4mm;height:186mm}
+ #print .fp figure{margin:0;display:flex;flex-direction:column;min-height:0;border:.3mm solid #999;padding:2mm}
+ #print .fp img{flex:1;min-height:0;width:100%;object-fit:contain}#print .fp figcaption{font-size:10pt;padding-top:1.5mm}
 }
 @media (prefers-reduced-motion:reduce){#toast{transition:none}}
 </style>
@@ -103,6 +110,12 @@ input{font:inherit;font-size:20px;padding:10px 12px;border:2px solid #c8ccd2;bor
    <div class="dims"><label>Largura (cm)<input id="oW" inputmode="decimal" autocomplete="off"></label><label>Altura (cm)<input id="oH" inputmode="decimal" autocomplete="off"></label><label id="oPRow">Peitoril (cm)<input id="oP" inputmode="decimal" autocomplete="off"></label></div>
    <div class="row"><button id="oFlip" class="pri">Inverter abertura</button><button id="oDel" class="danger">Apagar</button><button id="oClose">Fechar</button></div>
   </div>
+  <div id="fpanel" class="panel" hidden>
+   <h3 id="fTitle">Foto</h3>
+   <img id="fThumb" alt="Foto tirada neste ponto (toque para ampliar)">
+   <div class="row"><input id="fLeg" placeholder="Legenda (ex.: quadro elétrico, trinca na viga)" autocomplete="off" enterkeyhint="done"></div>
+   <div class="row"><button id="fNew" class="pri">Trocar foto</button><button id="fDel" class="danger">Apagar</button><button id="fClose">Fechar</button></div>
+  </div>
   <div id="spanel" class="panel" hidden>
    <h3 id="sTitle">Símbolo</h3>
    <p>Toque noutro símbolo da barra para trocar o tipo. Arraste com a caneta para mover.</p>
@@ -110,7 +123,7 @@ input{font:inherit;font-size:20px;padding:10px 12px;border:2px solid #c8ccd2;bor
   </div>
  </div>
  <nav id="bar">
-  <div class="grp"><button data-tool="parede" class="on">Parede</button><button data-tool="porta">Porta</button><button data-tool="janela">Janela</button><button data-tool="nota">Anotar</button><button data-tool="ppci">PPCI</button><button data-tool="sel">Selecionar</button></div>
+  <div class="grp"><button data-tool="parede" class="on">Parede</button><button data-tool="porta">Porta</button><button data-tool="janela">Janela</button><button data-tool="nota">Anotar</button><button data-tool="ppci">PPCI</button><button data-tool="foto">Foto</button><button data-tool="sel">Selecionar</button></div>
   <div class="grp" id="types"></div>
   <div class="sp"></div>
   <button id="bRef">Cotas: face a face</button>
@@ -147,7 +160,7 @@ input{font:inherit;font-size:20px;padding:10px 12px;border:2px solid #c8ccd2;bor
 
 <div id="toast"></div>
 <div id="print"></div>
-<input type="file" id="fImp" accept=".json,.txt,application/json,text/plain" hidden>
+<input type="file" id="fCam" accept="image/*" capture="environment" hidden><input type="file" id="fGal" accept="image/*" hidden><div id="fview" hidden><img id="fBig" alt=""><p id="fCap"></p></div><input type="file" id="fImp" accept=".json,.txt,application/json,text/plain" hidden>
 
 <script>
 {
@@ -190,12 +203,12 @@ const KEY='levantamento.v1';
 const stage=$('#stage'),cv=$('#cv'),ctx=cv.getContext('2d');
 
 /* ---------- estado ---------- */
-const blank=nome=>({id:'p'+Date.now().toString(36),nome,ref:'face',nid:1,nodes:{},walls:{},rooms:{},openings:{},notes:{},showNotes:true,ppci:{}});
+const blank=nome=>({id:'p'+Date.now().toString(36),nome,ref:'face',nid:1,nodes:{},walls:{},rooms:{},openings:{},notes:{},showNotes:true,ppci:{},fotos:{}});
 let S=blank('Levantamento 1');
 let view={s:60,ox:200,oy:200};
 let tool='parede',curType='alv15',sel=null,selO=null,fingerDraw=false;
 let curPre={porta:'p80',janela:'j120'};
-let selS=null,curSym='ext_abc';
+let selS=null,curSym='ext_abc',selF=null,fotoSrc='cam',pendF=null;
 let undo=[],redo=[],act=null;
 let D={adj:{},rooms:[],side:{},gaps:[],labels:[],roomHits:[],gapHits:[]};
 
@@ -252,9 +265,9 @@ const shoelace=pts=>{let s=0;for(let i=0;i<pts.length;i++){const p=pts[i],q=pts[
 function centroid(pts){const A=shoelace(pts);if(Math.abs(A)<1e-9)return mul(pts.reduce(add,{x:0,y:0}),1/pts.length);let cx=0,cy=0;for(let i=0;i<pts.length;i++){const p=pts[i],q=pts[(i+1)%pts.length],f=p.x*q.y-q.x*p.y;cx+=(p.x+q.x)*f;cy+=(p.y+q.y)*f}return{x:cx/(6*A),y:cy/(6*A)}}
 
 /* ---------- edição ---------- */
-const core=()=>JSON.stringify({nid:S.nid,nodes:S.nodes,walls:S.walls,rooms:S.rooms,openings:S.openings,notes:S.notes,ppci:S.ppci});
+const core=()=>JSON.stringify({nid:S.nid,nodes:S.nodes,walls:S.walls,rooms:S.rooms,openings:S.openings,notes:S.notes,ppci:S.ppci,fotos:S.fotos});
 function snap(){undo.push(core());if(undo.length>300)undo.shift();redo=[]}
-function restore(j){Object.assign(S,{openings:{},notes:{},ppci:{}},JSON.parse(j))}
+function restore(j){Object.assign(S,{openings:{},notes:{},ppci:{},fotos:{}},JSON.parse(j))}
 function doUndo(){if(!undo.length)return;redo.push(core());restore(undo.pop());sel=selO=null;changed()}
 function doRedo(){if(!redo.length)return;undo.push(core());restore(redo.pop());sel=selO=null;changed()}
 function newNode(p){const id='n'+S.nid++;S.nodes[id]={x:p.x,y:p.y};return id}
@@ -552,6 +565,11 @@ function draw(){
   ctx.save();ctx.translate(c.x,c.y);ctx.rotate((sy.rot||0)*Math.PI/180);
   if(sy.id===selS){rrect(-w/2-6,-h/2-6,w+12,h+12,8);ctx.fillStyle='rgba(29,111,224,.18)';ctx.fill();ctx.strokeStyle='#1d6fe0';ctx.lineWidth=2;ctx.stroke()}
   if(im.complete&&im.naturalWidth)ctx.drawImage(im,-w/2,-h/2,w,h);ctx.restore()}
+ // fotos: marcador numerado
+ for(const f of Object.values(S.fotos||{})){const c=W2S(f),on=f.id===selF;
+  if(on){ctx.beginPath();ctx.arc(c.x,c.y,19,0,7);ctx.fillStyle='rgba(29,111,224,.25)';ctx.fill()}
+  ctx.beginPath();ctx.arc(c.x,c.y,13,0,7);ctx.fillStyle=on?'#1d6fe0':'#0b7285';ctx.fill();ctx.lineWidth=2;ctx.strokeStyle='#fff';ctx.stroke();
+  ctx.fillStyle='#fff';ctx.font='700 13px system-ui,sans-serif';ctx.fillText(String(f.n),c.x,c.y+0.5)}
  // anotações à mão livre
  if(S.showNotes!==false){for(const n of Object.values(S.notes||{}))drawNote(n);if(act&&act.type==='ink')drawNote(act.n)}
  // traçado em andamento
@@ -570,6 +588,46 @@ function draw(){
  ctx.fillStyle='#1b1f24';ctx.fillText((m+'').replace('.',',')+' m',x0+m*s/2,y0-12);
 }
 
+/* ---------- fotos presas na planta ---------- */
+// a imagem fica no IndexedDB do tablet (cabe muito mais que o localStorage); o levantamento guarda só o marcador
+const fdb=new Promise((res,rej)=>{try{const r=indexedDB.open('levantamento-fotos',1);r.onupgradeneeded=()=>r.result.createObjectStore('f');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}catch(e){rej(e)}});
+const fTx=async(mode,fn)=>{const db=await fdb;return new Promise((res,rej)=>{const t=db.transaction('f',mode),st=t.objectStore('f'),q=fn(st);t.oncomplete=()=>res(q&&q.result);t.onerror=()=>rej(t.error);t.onabort=()=>rej(t.error)})};
+const fput=(k,b)=>fTx('readwrite',st=>st.put(b,k)),fget=k=>fTx('readonly',st=>st.get(k)),fkeys=()=>fTx('readonly',st=>st.getAllKeys()),fdel=k=>fTx('readwrite',st=>st.delete(k));
+const fURL={};
+async function fotoURL(id){if(fURL[id])return fURL[id];const b=await fget(id);if(!b)return null;return fURL[id]=URL.createObjectURL(b)}
+async function shrink(file){
+ let src;try{src=await createImageBitmap(file,{imageOrientation:'from-image'})}catch(e){src=await new Promise((res,rej)=>{const im=new Image();im.onload=()=>res(im);im.onerror=rej;im.src=URL.createObjectURL(file)})}
+ const W0=src.width,H0=src.height,k=Math.min(1,1600/Math.max(W0,H0)),cw=Math.round(W0*k),ch=Math.round(H0*k),cnv=document.createElement('canvas');cnv.width=cw;cnv.height=ch;
+ cnv.getContext('2d').drawImage(src,0,0,cw,ch);
+ return new Promise(res=>cnv.toBlob(b=>res(b),'image/jpeg',0.78));
+}
+const fotoNext=()=>Object.values(S.fotos||{}).reduce((m,f)=>Math.max(m,f.n||0),0)+1;
+function hitFoto(p){let best=null,bd=20;for(const f of Object.values(S.fotos||{})){const d=len(sub(W2S(f),p));if(d<bd){bd=d;best=f.id}}return best}
+function askFoto(target){pendF=target;$(fotoSrc==='gal'?'#fGal':'#fCam').click()}
+async function gotFoto(file){
+ const t=pendF;pendF=null;if(!file||!t)return;
+ toast('Guardando a foto...');
+ let blob;try{blob=await shrink(file)}catch(e){toast('Não consegui abrir essa imagem');return}
+ const id='f'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+ try{await fput(id,blob)}catch(e){toast('Sem espaço no tablet para guardar a foto');return}
+ if(t.trocar){const f=S.fotos[t.trocar];if(!f)return;snap();f.id=id;delete S.fotos[t.trocar];S.fotos[id]=f;f.ts=Date.now();selF=id}
+ else{snap();S.fotos[id]={id,n:fotoNext(),x:r3(t.x),y:r3(t.y),leg:'',ts:Date.now()};selF=id;sel=selO=selS=null}
+ changed();toast('Foto '+S.fotos[id].n+' guardada. Escreva uma legenda se quiser.');
+}
+for(const s of['#fCam','#fGal'])$(s).onchange=()=>{const fl=$(s).files[0];$(s).value='';if(fl)gotFoto(fl);else pendF=null};
+async function showFotoPanel(){const f=selF&&S.fotos[selF];if(!f)return;$('#fTitle').textContent='Foto '+f.n;
+ if(document.activeElement!==$('#fLeg'))$('#fLeg').value=f.leg||'';const u=await fotoURL(f.id);if(selF===f.id){$('#fThumb').src=u||'';$('#fThumb').alt=u?'Foto '+f.n:'Foto não encontrada neste tablet'}}
+$('#fLeg').onchange=()=>{const f=S.fotos[selF];if(!f)return;const v=$('#fLeg').value.trim();if(v===(f.leg||''))return;snap();f.leg=v;changed()};
+$('#fLeg').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('#fLeg').blur()}};
+$('#fNew').onclick=()=>{if(S.fotos[selF])askFoto({trocar:selF})};
+$('#fDel').onclick=()=>{if(!S.fotos[selF])return;snap();delete S.fotos[selF];selF=null;changed()};
+$('#fClose').onclick=()=>{$('#fLeg').blur();selF=null;ui();draw()};
+$('#fThumb').onclick=()=>{const f=S.fotos[selF];if(!f||!$('#fThumb').src)return;$('#fBig').src=$('#fThumb').src;$('#fCap').textContent='Foto '+f.n+(f.leg?' · '+f.leg:'');$('#fview').hidden=false};
+$('#fview').onclick=()=>{$('#fview').hidden=true};
+// limpa do tablet as imagens que nenhum levantamento usa mais
+setTimeout(async()=>{try{const all=loadAll(),used=new Set();Object.values(all.projetos).forEach(p=>Object.keys(p.fotos||{}).forEach(k=>used.add(k)));Object.keys(S.fotos||{}).forEach(k=>used.add(k));
+ for(const k of await fkeys())if(!used.has(k))await fdel(k)}catch(e){}},8000);
+
 /* ---------- toques ---------- */
 const ptrs=new Map();
 const pos=e=>{const r=cv.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}};
@@ -582,6 +640,8 @@ cv.addEventListener('pointerdown',e=>{
  if(e.pointerType==='mouse'&&e.button!==0){act={type:'pan',id:e.pointerId,lx:p.x,ly:p.y,sx:p.x,sy:p.y,moved:true};return}
  if(e.pointerType==='touch'&&ptrs.size>=2){startPinch();draw();return}
  const drawer=e.pointerType==='pen'||e.pointerType==='mouse'||fingerDraw;
+ const fh=(tool==='foto'||tool==='sel')?hitFoto(p):null;
+ if(fh&&(drawer||fh===selF)){const fo=S.fotos[fh],w=S2W(p);act={type:'moveF',fid:fh,id:e.pointerId,pen:e.pointerType==='pen',sx:p.x,sy:p.y,lx:p.x,ly:p.y,moved:false,gx:w.x-fo.x,gy:w.y-fo.y};return}
  const sh=(tool==='ppci'||tool==='sel')?hitSym(p):null;
  if(sh&&(drawer||sh===selS)){const sy=S.ppci[sh],w=S2W(p);act={type:'moveS',sid:sh,id:e.pointerId,pen:e.pointerType==='pen',sx:p.x,sy:p.y,lx:p.x,ly:p.y,moved:false,gx:w.x-sy.x,gy:w.y-sy.y};return}
  if(tool==='nota'&&drawer){const w=S2W(p),base={pen:e.pointerType==='pen',id:e.pointerId,sx:p.x,sy:p.y,lx:p.x,ly:p.y,moved:false};
@@ -599,6 +659,7 @@ cv.addEventListener('pointermove',e=>{
   view.s=Math.min(2000,Math.max(4,act.s0*Math.hypot(a.x-b.x,a.y-b.y)/act.d0));view.ox=m.x-act.w0.x*view.s;view.oy=m.y-act.w0.y*view.s;draw();return}
  if(act.id!==e.pointerId)return;
  if(Math.hypot(p.x-act.sx,p.y-act.sy)>8)act.moved=true;
+ if(act.type==='moveF'){if(act.moved){const fo=S.fotos[act.fid];if(fo){if(!act.snapped){snap();act.snapped=1}const w=S2W(p);fo.x=r3(w.x-act.gx);fo.y=r3(w.y-act.gy);draw()}}return}
  if(act.type==='moveS'){if(act.moved){const sy=S.ppci[act.sid];if(sy){if(!act.snapped){snap();act.snapped=1}const w=S2W(p);sy.x=g5(w.x-act.gx);sy.y=g5(w.y-act.gy);selS=sy.id;sel=selO=null;draw()}}return}
  if(act.type==='ink'){const l=act.n.pts;
   for(const ev of(e.getCoalescedEvents?e.getCoalescedEvents():[])||[e]){const q=pos(ev),last=W2S({x:l[l.length-2],y:l[l.length-1]});
@@ -619,7 +680,7 @@ function endPtr(e,cancel){
  if(act.type==='pinch'){if(ptrs.size===0)act=null;return}
  if(act.id!==e.pointerId)return;
  const a=act;act=null;
- if(a.type==='moveS'&&a.moved){if(!cancel)changed();draw();return}
+ if((a.type==='moveS'||a.type==='moveF')&&a.moved){if(!cancel)changed();draw();return}
  if(a.type==='ink'){if(!cancel){snap();const id='k'+S.nid++;a.n.id=id;S.notes[id]=a.n;S.showNotes=true;changed()}draw();return}
  if(a.type==='erase'){if(a.snapped)changed();draw();return}
  if(!cancel){if(!a.moved)tap(pos(e));else if(a.type==='draw'&&a.st)commit(a.st,a.en);else if(a.type==='slide')changed()}
@@ -631,6 +692,9 @@ cv.addEventListener('contextmenu',e=>e.preventDefault());
 cv.addEventListener('wheel',e=>{e.preventDefault();zoomAt(pos(e),Math.exp(-e.deltaY*0.0015))},{passive:false});
 const inBox=(p,b)=>p.x>=b.x-6&&p.x<=b.x+b.w+6&&p.y>=b.y-6&&p.y<=b.y+b.h+6;
 function tap(p){
+ const fh=hitFoto(p);if(fh&&(tool==='foto'||tool==='sel'||fh===selF||!hitSym(p))){selF=fh;sel=selO=selS=null;ui();draw();return}
+ selF=null;
+ if(tool==='foto'){const w=S2W(p);askFoto({x:w.x,y:w.y});ui();draw();return}
  for(const L of D.labels){const dx=p.x-L.cx,dy=p.y-L.cy,c=Math.cos(-L.ang),s=Math.sin(-L.ang),lx=dx*c-dy*s,ly=dx*s+dy*c;
   if(Math.abs(lx)<L.hw+8&&Math.abs(ly)<L.hh+8){
    if(L.k==='w'){sel=L.id;selO=selS=null;ui();draw();editCota(S.walls[L.id])}
@@ -733,21 +797,24 @@ let toastT;function toast(t){const el=$('#toast');el.textContent=t;el.classList.
 /* ---------- interface ---------- */
 let chipsFor='';
 function chips(){
- const o=selO&&S.openings[selO],cat=o?(o.kind==='janela'?'janela':'porta'):selS&&S.ppci[selS]?'ppci':(tool==='porta'||tool==='janela'||tool==='nota'||tool==='ppci'?tool:'parede');
+ const o=selO&&S.openings[selO],cat=o?(o.kind==='janela'?'janela':'porta'):selS&&S.ppci[selS]?'ppci':(tool==='porta'||tool==='janela'||tool==='nota'||tool==='ppci'||tool==='foto'?tool:'parede');
  if(cat!==chipsFor){chipsFor=cat;
   $('#types').innerHTML=cat==='parede'?Object.entries(TYPES).map(([k,t])=>`<button class="chip" data-type="${k}"><i style="background:${t.cor}"></i>${t.nome}</button>`).join('')
    :cat==='ppci'?Object.entries(SYM).map(([k,t])=>`<button class="sym" data-sym="${k}"><img src="${symURI(k)}" alt="">${t.curto}</button>`).join('')
+   :cat==='foto'?'<button data-fs="cam">Câmera</button><button data-fs="gal">Da galeria</button>'
    :cat==='nota'?Object.entries(INK).map(([k,t])=>`<button class="chip" data-ink="${k}"><i style="background:${t.cor}"></i>${t.nome}</button>`).join('')+'<button data-nk="grossa">Traço grosso</button><button data-nk="borracha">Borracha</button><button data-nk="ver">Ocultar</button><button data-nk="limpar">Apagar todas</button>'
    :Object.entries(PRE[cat]).map(([k,t])=>`<button data-pre="${k}" data-cat="${cat}">${t.nome}</button>`).join('')}
  const ty=sel&&S.walls[sel]?S.walls[sel].type:curType;
  document.querySelectorAll('[data-type]').forEach(b=>b.classList.toggle('on',b.dataset.type===ty));
  const sk=selS&&S.ppci[selS]?S.ppci[selS].t:curSym;document.querySelectorAll('[data-sym]').forEach(b=>b.classList.toggle('on',b.dataset.sym===sk));
+ document.querySelectorAll('[data-fs]').forEach(b=>b.classList.toggle('on',b.dataset.fs===fotoSrc));
  document.querySelectorAll('[data-ink]').forEach(b=>b.classList.toggle('on',!ink.borracha&&b.dataset.ink===ink.cor));
  document.querySelectorAll('[data-nk]').forEach(b=>{const k=b.dataset.nk;b.classList.toggle('on',k==='grossa'?ink.grossa:k==='borracha'?ink.borracha:k==='ver'?S.showNotes===false:false);if(k==='ver')b.textContent=S.showNotes===false?'Mostrar anotações':'Ocultar'});
  document.querySelectorAll('[data-pre]').forEach(b=>b.classList.toggle('on',b.dataset.pre===(o?o.pre:curPre[cat])));
 }
 $('#types').onclick=e=>{const b=e.target.closest('button');if(!b)return;
  if(b.dataset.sym){curSym=b.dataset.sym;const sy=selS&&S.ppci[selS];if(sy&&sy.t!==curSym){snap();sy.t=curSym;changed()}ui();return}
+ if(b.dataset.fs){fotoSrc=b.dataset.fs;ui();return}
  if(b.dataset.ink){ink.cor=b.dataset.ink;ink.borracha=false;ui();return}
  if(b.dataset.nk){const k=b.dataset.nk;
   if(k==='grossa'){ink.grossa=!ink.grossa;ink.borracha=false}else if(k==='borracha')ink.borracha=!ink.borracha;
@@ -757,7 +824,7 @@ $('#types').onclick=e=>{const b=e.target.closest('button');if(!b)return;
  else{const cat=b.dataset.cat,k=b.dataset.pre,P=PRE[cat][k],o=selO&&S.openings[selO];curPre[cat]=k;
   if(o){snap();o.pre=k;o.kind=P.kind;o.h=P.h;o.peit=P.peit||0;o.off+=(o.w-P.w)/2;o.w=P.w;changed()}}
  ui()};
-document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>{tool=b.dataset.tool;if(tool!=='sel'){selO=selS=null;if(tool!=='parede')sel=null}ui();draw()});
+document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>{tool=b.dataset.tool;if(tool!=='sel'){selO=selS=selF=null;if(tool!=='parede')sel=null}ui();draw()});
 const oSet=(id,fn)=>$(id).onchange=()=>{const o=S.openings[selO],n=num($(id).value)/100;if(!o||isNaN(n)||n<0||n>10){ui();return}snap();fn(o,n);changed()};
 oSet('#oW',(o,n)=>{if(n>=0.2){o.off+=(o.w-n)/2;o.w=n}});oSet('#oH',(o,n)=>{if(n>0.05)o.h=n});oSet('#oP',(o,n)=>o.peit=n);
 $('#oFlip').onclick=()=>{const o=S.openings[selO];if(!o)return;snap();if(o.kind==='porta'){let i=(o.hinge?2:0)+((o.side||1)>0?0:1);i=(i+1)%4;o.hinge=i>>1;o.side=i&1?-1:1}else o.side=-(o.side||1);changed()};
@@ -783,7 +850,8 @@ addEventListener('keydown',e=>{
  else if((e.key==='Delete'||e.key==='Backspace')&&sel)$('#pDel').click();
  else if((e.key==='Delete'||e.key==='Backspace')&&selO)$('#oDel').click();
  else if((e.key==='Delete'||e.key==='Backspace')&&selS)$('#sDel').click();
- else if(e.key==='Escape'){sel=selO=selS=null;ui();draw()}
+ else if((e.key==='Delete'||e.key==='Backspace')&&selF)$('#fDel').click();
+ else if(e.key==='Escape'){sel=selO=selS=selF=null;$('#fview').hidden=true;ui();draw()}
 });
 function ui(){
  document.querySelectorAll('[data-tool]').forEach(b=>b.classList.toggle('on',b.dataset.tool===tool));
@@ -795,6 +863,7 @@ function ui(){
  const tot=D.rooms.reduce((a,r)=>a+r.area,0),nw=Object.keys(S.walls).length;
  let st=nw?`<b>${D.rooms.length}</b> ambiente${D.rooms.length===1?'':'s'} fechado${D.rooms.length===1?'':'s'} · <b>${fmt(tot)} m²</b> úteis${D.built?' · <b>'+fmt(D.built)+' m²</b> construídos':''}`:'Desenhe as paredes com a S Pen. Dois dedos movem e dão zoom.';
  if(tool==='ppci')st='Escolha o símbolo na barra e toque na planta. Perto de uma parede ele encosta nela.';
+ else if(tool==='foto')st=fotoSrc==='gal'?'Toque no ponto da planta e escolha a foto na galeria.':'Toque no ponto da planta onde você está e tire a foto.';
  else if(tool==='nota')st=ink.borracha?'Borracha: passe a caneta sobre o traço que quer apagar.':'Escreva com a S Pen. Dois dedos movem e dão zoom.';
  else if(nw&&(tool==='porta'||tool==='janela'))st=`Toque numa parede para colocar ${tool==='porta'?'a porta':'a janela'}. Arraste com a caneta para mudar de lugar.`;
  if(D.gaps.length)st+=` · <span class="w">${D.gaps.length} ponta${D.gaps.length>1?'s':''} sem fechar</span>`;
@@ -811,18 +880,19 @@ function ui(){
   $('#oInfo').textContent=`Do canto: ${fmt(q.l)} m e ${fmt(q.r)} m · toque nas cotas azuis ou arraste com a caneta`;
   for(const[id,v]of[['#oW',o.w],['#oH',o.h],['#oP',o.peit||0]])if(document.activeElement!==$(id))$(id).value=cm(v);
   $('#oPRow').hidden=o.kind!=='janela';$('#oFlip').hidden=o.kind==='correr';$('#oFlip').textContent=o.kind==='porta'?'Inverter abertura':'Inverter lado'}
+ const fo=selF&&S.fotos&&S.fotos[selF];if(!fo)selF=null;$('#fpanel').hidden=!fo;if(fo)showFotoPanel();
  const sy=selS&&S.ppci[selS];if(!sy)selS=null;$('#spanel').hidden=!sy;if(sy)$('#sTitle').textContent=SYM[sy.t]?SYM[sy.t].nome:'Símbolo';
  reveal();
 }
 // se o painel abrir por cima da peça escolhida, desliza a vista para mostrá-la
 let lastPick='';
 function reveal(){
- const k=(sel||'')+'|'+(selO||'')+'|'+(selS||'');if(k===lastPick)return;lastPick=k;
- let c=null;if(selS&&S.ppci[selS])c=W2S(S.ppci[selS]);else
+ const k=(sel||'')+'|'+(selO||'')+'|'+(selS||'')+'|'+(selF||'');if(k===lastPick)return;lastPick=k;
+ let c=null;if(selF&&S.fotos[selF])c=W2S(S.fotos[selF]);else if(selS&&S.ppci[selS])c=W2S(S.ppci[selS]);else
  if(selO&&S.openings[selO]){const g=opGeom(S.openings[selO]);c=W2S(mul(add(g.p1,g.p2),.5))}
  else if(sel&&S.walls[sel]){const w=S.walls[sel];c=W2S(mul(add(N(w.a),N(w.b)),.5))}
  if(!c)return;
- const pn=$(selS?'#spanel':selO?'#opanel':'#panel'),st=stage.getBoundingClientRect(),r=pn.getBoundingClientRect();
+ const pn=$(selF?'#fpanel':selS?'#spanel':selO?'#opanel':'#panel'),st=stage.getBoundingClientRect(),r=pn.getBoundingClientRect();
  const box={x:r.left-st.left-40,y:r.top-st.top-60,w:r.width+80,h:r.height+120};
  if(c.x>box.x&&c.x<box.x+box.w&&c.y>box.y&&c.y<box.y+box.h){
   if(st.width-(box.x+box.w)>160)view.ox+=box.x+box.w+60-c.x;else view.oy+=box.y-60-c.y;draw()}
@@ -840,7 +910,7 @@ function fit(){
 
 /* ---------- salvar ---------- */
 function loadAll(){try{return JSON.parse(localStorage.getItem(KEY))||{projetos:{}}}catch(e){return{projetos:{}}}}
-const coreSig=p=>JSON.stringify([p.nome,p.ref,p.nodes,p.walls,p.rooms,p.openings,p.notes,p.ppci]);
+const coreSig=p=>JSON.stringify([p.nome,p.ref,p.nodes,p.walls,p.rooms,p.openings,p.notes,p.ppci,p.fotos]);
 function saveNow(){try{const all=loadAll(),prev=all.projetos[S.id];S.atualizado=prev&&prev.atualizado&&coreSig(prev)===coreSig(S)?prev.atualizado:Date.now();if(prev&&prev.copiado&&!S.copiado)S.copiado=prev.copiado;all.projetos[S.id]=S;all.atual=S.id;all.dedo=fingerDraw;localStorage.setItem(KEY,JSON.stringify(all))}catch(e){toast('Não consegui salvar no tablet. Use "Baixar arquivo".')}}
 let saveT,dirty=false;function save(){dirty=true;clearTimeout(saveT);saveT=setTimeout(()=>{if(dirty){dirty=false;saveNow()}},300)}
 addEventListener('visibilitychange',()=>{if(document.hidden&&dirty){dirty=false;clearTimeout(saveT);saveNow()}});
@@ -881,6 +951,10 @@ $('#mJson').onclick=async()=>{
   choices:[['um','Só "'+S.nome+'"'],['todos','Todos deste tablet ('+n+')']]});if(!r)return;scope=r.choice}
  const d=new Date(),ds=String(d.getDate()).padStart(2,'0')+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+d.getFullYear();
  const data=scope==='todos'?{app:'levantamento',tipo:'todos',salvo:Date.now(),projetos:all.projetos}:{app:'levantamento',tipo:'um',salvo:Date.now(),...all.projetos[S.id]};
+ // as imagens das fotos vão dentro do arquivo
+ const ids=new Set();(scope==='todos'?Object.values(all.projetos):[all.projetos[S.id]]).forEach(p=>Object.keys((p&&p.fotos)||{}).forEach(k=>ids.add(k)));
+ if(ids.size){toast('Juntando '+ids.size+' foto'+(ids.size>1?'s':'')+'...');data.imagens={};
+  for(const k of ids){try{const b=await fget(k);if(b)data.imagens[k]=await new Promise(res=>{const r=new FileReader();r.onload=()=>res(r.result);r.readAsDataURL(b)})}catch(e){}}}
  const how=await sendFile(JSON.stringify(data),scope==='todos'?'Levantamentos - '+ds:safeName(S.nome)+' - '+ds);
  if(!how)return;
  const t=Date.now()+1,a2=loadAll();for(const id of(scope==='todos'?Object.keys(a2.projetos):[S.id]))if(a2.projetos[id])a2.projetos[id].copiado=t;
@@ -892,7 +966,9 @@ $('#fImp').onchange=async()=>{const f=$('#fImp').files[0];$('#fImp').value='';if
  let data;try{data=JSON.parse(await f.text())}catch(e){toast('Esse arquivo não é uma cópia do app');return}
  const list=data&&data.projetos&&typeof data.projetos==='object'?Object.values(data.projetos):data&&data.nodes&&data.walls?[data]:[];
  const ps=list.filter(p=>p&&p.nodes&&p.walls);if(!ps.length){toast('Esse arquivo não é uma cópia do app');return}
- ps.forEach(p=>{delete p.app;delete p.tipo;delete p.salvo});
+ const imgs=data.imagens||{};ps.forEach(p=>{delete p.app;delete p.tipo;delete p.salvo;delete p.imagens});
+ let falt=0;for(const[k,u]of Object.entries(imgs)){try{await fput(k,await (await fetch(u)).blob())}catch(e){falt++}}
+ if(falt)toast(falt+' foto(s) não couberam no tablet');
  saveNow();$('#menu').hidden=true;const all=loadAll(),clash=ps.filter(p=>all.projetos[p.id]);
  let mode='dois';
  if(clash.length){const r=await ask({title:'Já existe no tablet',text:(clash.length===1?'"'+clash[0].nome+'" já está neste tablet.':clash.length+' desses levantamentos já estão neste tablet.')+' O que faço?',input:false,okText:'Continuar',
@@ -905,7 +981,7 @@ $('#fImp').onchange=async()=>{const f=$('#fImp').files[0];$('#fImp').value='';if
 };
 /* ---------- DXF (R12, metros, layers do padrão PPCI) ---------- */
 const DXL={par:['ARQ_Partes cortadas 1',254],esq:['ARQ_Partes cortadas 2',252],traj:['ARQ_Trajetórias',250],cota:['ARQ_Cotas',251],txt:['ARQ_Textos e indicações',7],
- hatch:['HATCH_Alvenaria',7],ext:['INC_EXTINTORES',1],hid:['INC_HIDRANT',1],ilum:['INC_ILUMIN',1],sin:['INC_SINALIZ',1],nota:['LEV_Anotações de obra',6]};
+ hatch:['HATCH_Alvenaria',7],ext:['INC_EXTINTORES',1],hid:['INC_HIDRANT',1],ilum:['INC_ILUMIN',1],sin:['INC_SINALIZ',1],nota:['LEV_Anotações de obra',6],foto:['LEV_Fotos',4]};
 function exportDxf(){
  const walls=Object.values(S.walls);if(!walls.length){toast('Desenhe alguma parede antes');return}
  const E=[],f6=v=>(Math.round(v*1e6)/1e6).toString(),X=p=>f6(p.x),Y=p=>f6(-p.y);
@@ -957,6 +1033,8 @@ function exportDxf(){
   else if(p.t.startsWith('ext_')){CI('ext',T(0,0),44*k);const lb={ext_ap:'AP',ext_co2:'CO2',ext_bc:'BC',ext_abc:'ABC'}[p.t];txt('ext',0,0,lb.length>2?22:27,lb)}
   else if(p.t==='hid'){rect(-44,-44,44,44,'hid');txt('hid',0,0,30,'H')}
   else{rect(-60,-30,60,30,'sin');if(p.t==='s12')txt('sin',0,0,22,'SAÍDA');else{const sg=p.t==='s2'?1:-1;for(const[u1,v1,u2,v2]of[[-48,0,-10,0],[-48,0,-34,-13],[-48,0,-34,13]])LN('sin',T(sg*u1,v1),T(sg*u2,v2));txt('sin',sg*25,0,22,p.t.toUpperCase())}}}
+ // fotos: marcador numerado
+ for(const f of Object.values(S.fotos||{})){CI('foto',f,0.15);TX('foto',f,0.15,String(f.n),0);if(f.leg)TX('foto',{x:f.x,y:f.y+0.3},0.08,f.leg,0)}
  // anotações à mão
  const INKC={verm:1,azul:5,preto:7,verde:3};
  if(S.showNotes!==false)for(const n of Object.values(S.notes||{})){const pts=[];for(let i=0;i<n.pts.length;i+=2)pts.push({x:n.pts[i],y:n.pts[i+1]});if(pts.length>1)PL('nota',pts,false,INKC[n.cor])}
@@ -1032,11 +1110,19 @@ function exportPdf(){
  sys.forEach(x=>{const t=SYM[x.t];o+=`<g transform="translate(${x.x} ${x.y}) rotate(${x.rot||0}) scale(${t.w/t.bw})">${t.svg}</g>`});
  if(S.showNotes!==false)Object.values(S.notes).forEach(n=>{const p=n.pts;let d='M'+p[0]+' '+p[1];for(let i=2;i<p.length;i+=2)d+='L'+p[i]+' '+p[i+1];if(p.length===2)d+='l0.001 0';
   o+=`<path d="${d}" fill="none" stroke="${(INK[n.cor]||INK.verm).cor}" stroke-width="${Math.min(1.2/mm,Math.max(0.25/mm,n.w))}" stroke-linecap="round" stroke-linejoin="round"/>`});
+ Object.values(S.fotos||{}).forEach(f=>{const r=2.3/mm;o+=`<circle cx="${f.x}" cy="${f.y}" r="${r}" fill="#0b7285" stroke="#fff" stroke-width="${0.4/mm}"/><text x="${f.x}" y="${f.y}" font-size="${2.4/mm}" font-weight="bold" fill="#fff" text-anchor="middle" dominant-baseline="central">${f.n}</text>`});
  o+='</svg>';
  const tot=D.rooms.reduce((a,r)=>a+r.area,0),hoje=new Date().toLocaleDateString('pt-BR');
  $('#print').innerHTML=`<div class="dw">${o}</div><div class="tb"><b>${esc(S.nome)}</b><span>Levantamento arquitetônico</span><span>Data: ${hoje}</span><span>Escala 1:${sc} em A4</span><span>Cotas em metros, ${face?'face a face':'no eixo das paredes'}</span><span>Área útil total: ${fmt(tot)} m²</span><span>Área construída: ${fmt(D.built||0)} m²</span><span>Espessuras das paredes em cm</span>${sys.length?'<span>Legenda PPCI:</span>'+Object.keys(SYM).filter(k=>sys.some(x=>x.t===k)).map(k=>`<span class="lg">${symSVG(k)}${esc(SYM[k].nome)} × ${sys.filter(x=>x.t===k).length}</span>`).join(''):''}${ops.length?'<span>Aberturas: '+ops.sort((a,b)=>D.names[a.id].localeCompare(D.names[b.id],'pt',{numeric:true})).map(x=>esc(opText(x).trim())).join(' · ')+'</span>':''}${D.gaps.length?`<span>Atenção: ${D.gaps.length} ponta(s) sem fechar</span>`:''}</div>`;
  $('#menu').hidden=true;
- setTimeout(()=>{try{window.print()}catch(e){toast('A impressão não abriu neste navegador')}},60);
+ const fl=Object.values(S.fotos||{}).sort((a,b)=>a.n-b.n);
+ (async()=>{
+  if(fl.length){$('#print .tb')&&$('#print .tb').insertAdjacentHTML('beforeend',`<span>Fotos: ${fl.length} (nas páginas seguintes)</span>`);
+   let h='';for(let i=0;i<fl.length;i+=4){h+='<div class="fp">';for(const f of fl.slice(i,i+4)){const u=await fotoURL(f.id).catch(()=>null);h+=`<figure>${u?`<img src="${u}" alt="">`:'<div style="flex:1;display:grid;place-items:center;color:#777">foto não encontrada neste tablet</div>'}<figcaption><b>Foto ${f.n}</b>${f.leg?' · '+esc(f.leg):''}</figcaption></figure>`}h+='</div>'}
+   $('#print').insertAdjacentHTML('beforeend',h);
+   await Promise.all([...$('#print').querySelectorAll('.fp img')].map(im=>im.decode().catch(()=>{})))}
+  setTimeout(()=>{try{window.print()}catch(e){toast('A impressão não abriu neste navegador')}},60);
+ })();
 }
 $('#mPdf').onclick=exportPdf;
 
