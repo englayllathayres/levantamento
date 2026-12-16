@@ -203,7 +203,11 @@ const TYPES={
 };
 const isAb=w=>w&&w.type==='aberto';
 // o lado aberto acompanha a face das paredes vizinhas (para área e cotas), mas é desenhado como linha
-function abT(w){if(!isAb(w))return w.t;let t=0;for(const n of[w.a,w.b])for(const o of Object.values(S.walls))if(!isAb(o)&&(o.a===n||o.b===n))t=Math.max(t,o.t);return t||.15}
+function abT(w){if(!isAb(w))return w.t;const d=wdir(w);let t=0;for(const n of[w.a,w.b])for(const o of wallsAt(n))if(!isAb(o)&&Math.abs(cross(d,wdir(o)))<1e-3)t=Math.max(t,o.t);return t}
+// quanto a parede passa do nó: meia espessura num encontro de paredes; numa ponta que só toca um lado aberto, vai até a linha dele
+function endExt(w,n){if(isAb(w))return 0;let o=false,ab=null;for(const x of wallsAt(n)){if(x===w)continue;if(isAb(x))ab=x;else o=true}return o?w.t/2:ab?abT(ab)/2:0}
+const onlyAb=(w,n)=>{const xs=wallsAt(n).filter(x=>x!==w);return xs.length>0&&xs.every(isAb)};
+function abSeg(w){const E=D.ext&&D.ext[w.id],v=E?mul(E.nr,abT(w)/2):{x:0,y:0};return[add(N(w.a),v),add(N(w.b),v)]}
 const PRE={
  porta:{p60:{nome:'Porta 60',kind:'porta',w:.6,h:2.1},p70:{nome:'Porta 70',kind:'porta',w:.7,h:2.1},p80:{nome:'Porta 80',kind:'porta',w:.8,h:2.1},p90:{nome:'Porta 90',kind:'porta',w:.9,h:2.1},cor:{nome:'De correr 1,20',kind:'correr',w:1.2,h:2.1}},
  janela:{j100:{nome:'Janela 100',kind:'janela',w:1,h:1,peit:1.1},j120:{nome:'Janela 120',kind:'janela',w:1.2,h:1,peit:1.1},j150:{nome:'Janela 150',kind:'janela',w:1.5,h:1.2,peit:.9},bas:{nome:'Basculante 60',kind:'janela',w:.6,h:.6,peit:1.5}}
@@ -372,7 +376,7 @@ function derive(){
   const pts=loop.map(h=>N(h.n)),A0=shoelace(pts);
   if(loop.length<3||Math.abs(A0)<0.01)continue;
   const m=loop.length;
-  const lines=loop.map((h,i)=>{const p=N(h.n),q=N(loop[(i+1)%m].n),d=unit(sub(q,p)),nr={x:-d.y,y:d.x},o=abT(h.w)/2;return{p:add(p,mul(nr,o)),d,nr,o}});
+  const lines=loop.map((h,i)=>{const p=N(h.n),q=N(loop[(i+1)%m].n),d=unit(sub(q,p)),nr={x:-d.y,y:d.x},o=isAb(h.w)?(A0<0?1:-1)*abT(h.w)/2:h.w.t/2;return{p:add(p,mul(nr,o)),d,nr,o}});
   const inner=loop.map((h,i)=>{const A=lines[(i-1+m)%m],B=lines[i],den=cross(A.d,B.d);
    if(Math.abs(den)<1e-9)return add(N(h.n),mul(B.nr,B.o));
    return add(A.p,mul(A.d,cross(sub(B.p,A.p),B.d)/den))});
@@ -510,7 +514,7 @@ function hatchPat(){if(hatch)return hatch;const c=document.createElement('canvas
 const line=(p,q)=>{ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.stroke()};
 function rrect(x,y,w,h,r){ctx.beginPath();if(ctx.roundRect)ctx.roundRect(x,y,w,h,r);else ctx.rect(x,y,w,h)}
 function pill(txt,cx,cy,ang,bg,fg,bd,hh=14){const tw=ctx.measureText(txt).width,hw=tw/2+hh*.65;ctx.save();ctx.translate(cx,cy);ctx.rotate(ang);rrect(-hw,-hh,hw*2,hh*2,9);ctx.fillStyle=bg;ctx.fill();ctx.strokeStyle=bd;ctx.lineWidth=1.2;ctx.stroke();ctx.fillStyle=fg;ctx.fillText(txt,0,1);ctx.restore();return{hw,hh}}
-function wallSeg(w){const d=wdir(w),ea=deg(w.a)>1?w.t/2:0,eb=deg(w.b)>1?w.t/2:0;return[W2S(sub(N(w.a),mul(d,ea))),W2S(add(N(w.b),mul(d,eb)))]}
+function wallSeg(w){const d=wdir(w),ea=endExt(w,w.a),eb=endExt(w,w.b);return[W2S(sub(N(w.a),mul(d,ea))),W2S(add(N(w.b),mul(d,eb)))]}
 function inkPath(p,toS){const a=toS(p[0],p[1]);ctx.beginPath();ctx.moveTo(a.x,a.y);
  if(p.length===2){ctx.lineTo(a.x+.01,a.y);return}
  for(let i=2;i<p.length-2;i+=2){const q=toS(p[i],p[i+1]),r=toS(p[i+2],p[i+3]);ctx.quadraticCurveTo(q.x,q.y,(q.x+r.x)/2,(q.y+r.y)/2)}
@@ -548,7 +552,7 @@ function draw(){
  const sw=w=>Math.max(w.t*s,3);
  if(sel&&S.walls[sel]){const w=S.walls[sel],[p,q]=wallSeg(w);ctx.strokeStyle='rgba(29,111,224,.35)';ctx.lineWidth=sw(w)+16;line(p,q)}
  for(const w of walls){if(isAb(w))continue;const[p,q]=wallSeg(w);ctx.strokeStyle=w.type==='vidro'?'#13627a':'#2a1d18';ctx.lineWidth=sw(w)+2;line(p,q)}
- for(const w of walls){const[p,q]=wallSeg(w),T=TYPES[w.type]||TYPES.alv15;if(isAb(w)){ctx.strokeStyle=T.cor;ctx.lineWidth=2;ctx.setLineDash([10,6]);line(p,q);ctx.setLineDash([]);continue}ctx.strokeStyle=T.hatch?hatchPat():w.type==='vidro'?'#cdeef7':T.cor;ctx.lineWidth=sw(w);line(p,q);
+ for(const w of walls){const[p,q]=wallSeg(w),T=TYPES[w.type]||TYPES.alv15;if(isAb(w)){const[a,b]=abSeg(w);ctx.strokeStyle=T.cor;ctx.lineWidth=2;ctx.setLineDash([10,6]);line(W2S(a),W2S(b));ctx.setLineDash([]);continue}ctx.strokeStyle=T.hatch?hatchPat():w.type==='vidro'?'#cdeef7':T.cor;ctx.lineWidth=sw(w);line(p,q);
   if(w.type==='vidro'){ctx.strokeStyle=T.cor;ctx.lineWidth=1.5;line(p,q)}}
  for(const id in D.adj)if(deg(id)===1){const p=W2S(N(id));ctx.fillStyle='#c4502f';ctx.beginPath();ctx.arc(p.x,p.y,5,0,7);ctx.fill()}
  // pilares
@@ -1176,11 +1180,11 @@ async function exportDxf(){
  const inLoop=new Set();D.rooms.forEach(r=>r.ws.forEach(id=>inLoop.add(id)));
  for(const O of D.outers)for(const g of O.segs){inLoop.add(g.w.id);faceLine(g.a,g.b,g.w)}
  // paredes soltas (fora de ambiente fechado): contorno retangular
- for(const w of walls)if(isAb(w))LN('traj',N(w.a),N(w.b));
+ for(const w of walls)if(isAb(w)){const[a,b]=abSeg(w);LN('traj',a,b)}else for(const n of[w.a,w.b])if(onlyAb(w,n)){const d=wdir(w),nr={x:-d.y,y:d.x},e=endExt(w,n),P=n===w.a?sub(N(n),mul(d,e)):add(N(n),mul(d,e));LN('par',add(P,mul(nr,w.t/2)),sub(P,mul(nr,w.t/2)))}
  for(const w of walls){if(inLoop.has(w.id)||isAb(w))continue;const d=wdir(w),nr={x:-d.y,y:d.x},h=w.t/2,ea=deg(w.a)>1?h:0,eb=deg(w.b)>1?h:0,A=sub(N(w.a),mul(d,ea)),B=add(N(w.b),mul(d,eb));
   for(const k of[h,-h])faceLine(add(A,mul(nr,k)),add(B,mul(nr,k)),w);if(deg(w.a)<=1)LN('par',add(A,mul(nr,h)),sub(A,mul(nr,h)));if(deg(w.b)<=1)LN('par',add(B,mul(nr,h)),sub(B,mul(nr,h)))}
  // preenchimento das paredes (sem os vãos)
- for(const w of walls){if(isAb(w))continue;const d=wdir(w),nr={x:-d.y,y:d.x},h=w.t/2,ea=deg(w.a)>1?h:0,eb=deg(w.b)>1?h:0,L=wlen(w);
+ for(const w of walls){if(isAb(w))continue;const d=wdir(w),nr={x:-d.y,y:d.x},h=w.t/2,ea=endExt(w,w.a),eb=endExt(w,w.b),L=wlen(w);
   const cuts=ops.filter(o=>o.wall===w.id).map(o=>[o.off,o.off+o.w]).sort((p,q)=>p[0]-q[0]);let x=-ea;const piece=(s0,s1)=>{if(s1-s0<1e-4)return;const a=add(N(w.a),mul(d,s0)),b=add(N(w.a),mul(d,s1));SO('hatch',add(a,mul(nr,h)),add(b,mul(nr,h)),sub(b,mul(nr,h)),sub(a,mul(nr,h)))};
   for(const[c0,c1]of cuts){piece(x,c0);x=Math.max(x,c1)}piece(x,L+eb)}
  // portas e janelas
@@ -1245,7 +1249,7 @@ function pdfPage(){
  const fs=2.4/mm,lw=0.18/mm,face=S.ref==='face';
  let o=`<svg xmlns="http://www.w3.org/2000/svg" width="${wM*mm}mm" height="${hM*mm}mm" viewBox="${x0} ${y0} ${wM} ${hM}" font-family="Arial,sans-serif">
 <defs><pattern id="h20" patternUnits="userSpaceOnUse" width="${1.4/mm}" height="${1.4/mm}" patternTransform="rotate(45)"><rect width="${1.4/mm}" height="${1.4/mm}" fill="#fff"/><line x1="0" y1="0" x2="0" y2="${1.4/mm}" stroke="#000" stroke-width="${lw}"/></pattern></defs>`;
- const seg=w=>{const d=wdir(w),ea=deg(w.a)>1?w.t/2:0,eb=deg(w.b)>1?w.t/2:0,p=sub(N(w.a),mul(d,ea)),q=add(N(w.b),mul(d,eb));return`x1="${p.x}" y1="${p.y}" x2="${q.x}" y2="${q.y}"`};
+ const seg=w=>{const d=wdir(w),ea=endExt(w,w.a),eb=endExt(w,w.b);let p=sub(N(w.a),mul(d,ea)),q=add(N(w.b),mul(d,eb));if(isAb(w))[p,q]=abSeg(w);return`x1="${p.x}" y1="${p.y}" x2="${q.x}" y2="${q.y}"`};
  walls.forEach(w=>{if(!isAb(w))o+=`<line ${seg(w)} stroke="#000" stroke-width="${w.t+0.35/mm}"/>`});
  walls.forEach(w=>{const T=TYPES[w.type]||TYPES.alv15;if(isAb(w)){o+=`<line ${seg(w)} stroke="#000" stroke-width="${lw}" stroke-dasharray="${1.5/mm} ${1/mm}"/>`;return}o+=`<line ${seg(w)} stroke="${T.pdf}" stroke-width="${w.t}"/>`;if(w.type==='vidro')o+=`<line ${seg(w)} stroke="#000" stroke-width="${lw}"/>`});
  const ops=Object.values(S.openings);
