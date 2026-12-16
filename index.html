@@ -59,7 +59,7 @@ input{font:inherit;font-size:20px;padding:10px 12px;border:2px solid #c8ccd2;bor
 .tog{display:flex;gap:10px;align-items:center;padding:8px 0;font-size:16px}.tog input{width:26px;height:26px}
 #mList{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 #mList li{display:flex;gap:6px;align-items:center}#mList li button:first-child{flex:1;text-align:left}
-#mList small{color:#5b636d;display:block;font-size:13px}
+#mList small{color:#5b636d;display:block;font-size:13px}#mList small.bk{color:#b3261e;font-weight:600}#mList small.bk.ok{color:#1e7a3c;font-weight:400}
 #toast{position:fixed;left:50%;bottom:120px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:12px 18px;border-radius:12px;z-index:20;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
 #toast.show{opacity:1}
 #print{display:none}
@@ -134,9 +134,9 @@ input{font:inherit;font-size:20px;padding:10px 12px;border:2px solid #c8ccd2;bor
   <h2>Menu</h2>
   <div class="mgrid">
    <button id="mNew">Novo levantamento</button>
-   <button id="mPdf" class="pri">Exportar PDF cotado</button>
-   <button id="mJson">Baixar arquivo (.json)</button>
-   <button id="mImp">Abrir arquivo (.json)</button>
+   <button id="mPdf" class="pri">Exportar PDF cotado</button><button id="mDxf">Exportar DXF (Revit / AutoCAD)</button>
+   <button id="mJson">Salvar cópia de segurança</button>
+   <button id="mImp">Abrir cópia de segurança</button>
   </div>
   <label class="tog"><input type="checkbox" id="mFinger"> Desenhar com o dedo (sem S Pen)</label>
   <h3>Salvos neste tablet</h3>
@@ -147,7 +147,7 @@ input{font:inherit;font-size:20px;padding:10px 12px;border:2px solid #c8ccd2;bor
 
 <div id="toast"></div>
 <div id="print"></div>
-<input type="file" id="fImp" accept=".json,application/json" hidden>
+<input type="file" id="fImp" accept=".json,.txt,application/json,text/plain" hidden>
 
 <script>
 {
@@ -335,7 +335,7 @@ function derive(){
   loop.forEach(h=>{side[h.w.id]=h.n===h.w.a?1:-1});
   let per=0;for(let i=0;i<m;i++)per+=len(sub(inner[(i+1)%m],inner[i]));
   const key=loop.map(h=>h.n).sort().join(',');
-  rooms.push({key,inner,area:Math.abs(shoelace(inner)),per,c:centroid(inner)});
+  rooms.push({key,inner,ws:loop.map(h=>h.w.id),area:Math.abs(shoelace(inner)),per,c:centroid(inner)});
  }
  rooms.sort((a,b)=>a.c.y-b.c.y||a.c.x-b.c.x);
  rooms.forEach((r,i)=>r.nome=S.rooms[r.key]||'Ambiente '+(i+1));
@@ -685,7 +685,7 @@ function ask(o){
   (o.choices||[]).forEach(([k,t])=>{const b=document.createElement('button');b.type='button';b.textContent=t;b.className=k===choice?'on':'';b.onclick=()=>{choice=k;[...ch.children].forEach(x=>x.classList.toggle('on',x===b))};ch.append(b)});
   $('#dlg').hidden=false;
   $('#dForm').onsubmit=ev=>{ev.preventDefault();
-   if(o.input===false){dlgClose(true);return}
+   if(o.input===false){dlgClose(o.choices?{choice}:true);return}
    const err=o.check?o.check(inp.value):'';if(err){$('#dErr').textContent=err;return}
    dlgClose({value:inp.value,choice})};
   if(o.input!==false){inp.focus();inp.select();setTimeout(()=>{if(document.activeElement!==inp){inp.focus();inp.select()}},120)}
@@ -840,7 +840,8 @@ function fit(){
 
 /* ---------- salvar ---------- */
 function loadAll(){try{return JSON.parse(localStorage.getItem(KEY))||{projetos:{}}}catch(e){return{projetos:{}}}}
-function saveNow(){try{const all=loadAll();S.atualizado=Date.now();all.projetos[S.id]=S;all.atual=S.id;all.dedo=fingerDraw;localStorage.setItem(KEY,JSON.stringify(all))}catch(e){toast('Não consegui salvar no tablet. Use "Baixar arquivo".')}}
+const coreSig=p=>JSON.stringify([p.nome,p.ref,p.nodes,p.walls,p.rooms,p.openings,p.notes,p.ppci]);
+function saveNow(){try{const all=loadAll(),prev=all.projetos[S.id];S.atualizado=prev&&prev.atualizado&&coreSig(prev)===coreSig(S)?prev.atualizado:Date.now();if(prev&&prev.copiado&&!S.copiado)S.copiado=prev.copiado;all.projetos[S.id]=S;all.atual=S.id;all.dedo=fingerDraw;localStorage.setItem(KEY,JSON.stringify(all))}catch(e){toast('Não consegui salvar no tablet. Use "Baixar arquivo".')}}
 let saveT,dirty=false;function save(){dirty=true;clearTimeout(saveT);saveT=setTimeout(()=>{if(dirty){dirty=false;saveNow()}},300)}
 addEventListener('visibilitychange',()=>{if(document.hidden&&dirty){dirty=false;clearTimeout(saveT);saveNow()}});
 function openProject(p){S=Object.assign(blank(p.nome||'Levantamento'),p);undo=[];redo=[];sel=null;derive();fit();changed()}
@@ -850,6 +851,7 @@ function renderList(){
  if(!ps.length)ul.innerHTML='<li>Nenhum ainda.</li>';
  ps.forEach(p=>{const li=document.createElement('li'),o=document.createElement('button'),d=document.createElement('button');
   o.textContent=p.nome;const sm=document.createElement('small');sm.textContent=(p.id===S.id?'aberto agora · ':'')+Object.keys(p.walls||{}).length+' paredes · '+(p.atualizado?new Date(p.atualizado).toLocaleString('pt-BR'):'');o.append(sm);
+  const bk=document.createElement('small');bk.className=copyOk(p)?'bk ok':'bk';bk.textContent=p.copiado?(copyOk(p)?'Cópia de segurança em ':'Alterado depois da última cópia (')+new Date(p.copiado).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})+(copyOk(p)?'':')'):'Sem cópia de segurança';o.append(bk);
   o.onclick=()=>{saveNow();openProject(loadAll().projetos[p.id]);$('#menu').hidden=true};
   d.textContent='Apagar';d.className='danger';
   d.onclick=async()=>{$('#menu').hidden=true;const ok=await ask({title:`Apagar "${p.nome}"?`,text:'O levantamento sai deste tablet e não dá para desfazer.',input:false,okText:'Apagar'});
@@ -862,10 +864,115 @@ $('#bMenu').onclick=showMenu;$('#mClose').onclick=()=>$('#menu').hidden=true;
 $('#menu').onclick=e=>{if(e.target.id==='menu')$('#menu').hidden=true};
 $('#mFinger').onchange=()=>{fingerDraw=$('#mFinger').checked;saveNow()};
 $('#mNew').onclick=()=>{saveNow();openProject(blank('Levantamento '+(Object.keys(loadAll().projetos).length+1)));$('#menu').hidden=true};
-$('#mJson').onclick=()=>{const b=new Blob([JSON.stringify(S,null,1)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=S.nome.replace(/[\\/:*?"<>|]/g,'-')+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
+/* ---------- cópia de segurança ---------- */
+const copyOk=p=>p.copiado&&(!p.atualizado||p.atualizado<=p.copiado);
+const safeName=t=>String(t).replace(/[\\/:*?"<>|]/g,'-').trim()||'Levantamento';
+async function sendFile(txt,base){
+ // Android: abre o menu Compartilhar (Drive, WhatsApp, e-mail); se não der, baixa para a pasta Downloads
+ const tries=[new File([txt],base+'.json',{type:'application/json'}),new File([txt],base+'.txt',{type:'text/plain'})];
+ if(navigator.canShare)for(const fl of tries){if(!navigator.canShare({files:[fl]}))continue;
+  try{await navigator.share({files:[fl],title:base});return 'share'}catch(e){if(e.name==='AbortError')return null}}
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'application/json'}));a.download=base+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);return 'download';
+}
+$('#mJson').onclick=async()=>{
+ saveNow();const all=loadAll(),n=Object.keys(all.projetos).length;$('#menu').hidden=true;
+ let scope='um';
+ if(n>1){const r=await ask({title:'Salvar cópia de segurança',text:'Guarde o arquivo no Drive, no WhatsApp ou no e-mail. Para recuperar, use "Abrir cópia de segurança".',input:false,okText:'Salvar',
+  choices:[['um','Só "'+S.nome+'"'],['todos','Todos deste tablet ('+n+')']]});if(!r)return;scope=r.choice}
+ const d=new Date(),ds=String(d.getDate()).padStart(2,'0')+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+d.getFullYear();
+ const data=scope==='todos'?{app:'levantamento',tipo:'todos',salvo:Date.now(),projetos:all.projetos}:{app:'levantamento',tipo:'um',salvo:Date.now(),...all.projetos[S.id]};
+ const how=await sendFile(JSON.stringify(data),scope==='todos'?'Levantamentos - '+ds:safeName(S.nome)+' - '+ds);
+ if(!how)return;
+ const t=Date.now()+1,a2=loadAll();for(const id of(scope==='todos'?Object.keys(a2.projetos):[S.id]))if(a2.projetos[id])a2.projetos[id].copiado=t;
+ S.copiado=t;try{localStorage.setItem(KEY,JSON.stringify(a2))}catch(e){}
+ toast(how==='share'?'Cópia enviada':'Cópia salva na pasta Downloads');
+};
 $('#mImp').onclick=()=>$('#fImp').click();
 $('#fImp').onchange=async()=>{const f=$('#fImp').files[0];$('#fImp').value='';if(!f)return;
- try{const p=JSON.parse(await f.text());if(!p.nodes||!p.walls)throw 0;saveNow();openProject(p);$('#menu').hidden=true;toast('Levantamento aberto')}catch(e){toast('Esse arquivo não é um levantamento válido')}};
+ let data;try{data=JSON.parse(await f.text())}catch(e){toast('Esse arquivo não é uma cópia do app');return}
+ const list=data&&data.projetos&&typeof data.projetos==='object'?Object.values(data.projetos):data&&data.nodes&&data.walls?[data]:[];
+ const ps=list.filter(p=>p&&p.nodes&&p.walls);if(!ps.length){toast('Esse arquivo não é uma cópia do app');return}
+ ps.forEach(p=>{delete p.app;delete p.tipo;delete p.salvo});
+ saveNow();$('#menu').hidden=true;const all=loadAll(),clash=ps.filter(p=>all.projetos[p.id]);
+ let mode='dois';
+ if(clash.length){const r=await ask({title:'Já existe no tablet',text:(clash.length===1?'"'+clash[0].nome+'" já está neste tablet.':clash.length+' desses levantamentos já estão neste tablet.')+' O que faço?',input:false,okText:'Continuar',
+  choices:[['dois','Manter os dois (o do arquivo vira "cópia")'],['subst','Substituir pelo do arquivo']]});if(!r)return;mode=r.choice}
+ let last=null;
+ for(const p of ps){let q=p;if(all.projetos[p.id]&&mode==='dois'){q={...p,id:'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),nome:p.nome+' (cópia)'}}
+  q.copiado=q.atualizado=Date.now();all.projetos[q.id]=q;last=q}
+ try{localStorage.setItem(KEY,JSON.stringify(all))}catch(e){toast('Sem espaço no tablet para abrir essa cópia');return}
+ openProject(ps.length===1?last:all.projetos[last.id]);toast(ps.length===1?'Levantamento aberto':ps.length+' levantamentos recuperados');
+};
+/* ---------- DXF (R12, metros, layers do padrão PPCI) ---------- */
+const DXL={par:['ARQ_Partes cortadas 1',254],esq:['ARQ_Partes cortadas 2',252],traj:['ARQ_Trajetórias',250],cota:['ARQ_Cotas',251],txt:['ARQ_Textos e indicações',7],
+ hatch:['HATCH_Alvenaria',7],ext:['INC_EXTINTORES',1],hid:['INC_HIDRANT',1],ilum:['INC_ILUMIN',1],sin:['INC_SINALIZ',1],nota:['LEV_Anotações de obra',6]};
+function exportDxf(){
+ const walls=Object.values(S.walls);if(!walls.length){toast('Desenhe alguma parede antes');return}
+ const E=[],f6=v=>(Math.round(v*1e6)/1e6).toString(),X=p=>f6(p.x),Y=p=>f6(-p.y);
+ const ent=(type,ly,pairs)=>{E.push('0',type,'8',DXL[ly][0]);for(const[k,v]of pairs)E.push(String(k),String(v))};
+ const LN=(ly,a,b,col)=>ent('LINE',ly,[[10,X(a)],[20,Y(a)],[30,0],[11,X(b)],[21,Y(b)],[31,0],...(col?[[62,col]]:[])]);
+ const PL=(ly,pts,closed,col)=>{ent('POLYLINE',ly,[[66,1],[10,0],[20,0],[30,0],[70,closed?1:0],...(col?[[62,col]]:[])]);for(const p of pts)E.push('0','VERTEX','8',DXL[ly][0],'10',X(p),'20',Y(p),'30','0');E.push('0','SEQEND','8',DXL[ly][0])};
+ const CI=(ly,c,r)=>ent('CIRCLE',ly,[[10,X(c)],[20,Y(c)],[30,0],[40,f6(r)]]);
+ const TX=(ly,p,h,s,angDeg)=>ent('TEXT',ly,[[10,X(p)],[20,Y(p)],[30,0],[40,f6(h)],[1,String(s).replace(/[\r\n]+/g,' ')],[50,f6(-(angDeg||0))],[72,1],[73,2],[11,X(p)],[21,Y(p)],[31,0]]);
+ const SO=(ly,a,b,cc,d)=>ent('SOLID',ly,[[10,X(a)],[20,Y(a)],[30,0],[11,X(b)],[21,Y(b)],[31,0],[12,X(d)],[22,Y(d)],[32,0],[13,X(cc)],[23,Y(cc)],[33,0]]);
+ const dg=r=>r*180/Math.PI,rdA=d=>{let a=dg(Math.atan2(d.y,d.x));if(a>90.001)a-=180;else if(a<=-89.999)a+=180;return a};
+ const ops=Object.values(S.openings).filter(o=>S.walls[o.wall]);
+ const holes=w=>ops.filter(o=>o.wall===w.id).map(o=>opGeom(o));
+ // linha de face menos os vãos das aberturas daquela parede
+ const faceLine=(a,b,w)=>{const L=len(sub(b,a));if(L<1e-4)return;const d=unit(sub(b,a));let cuts=holes(w).map(g=>{const t1=dot(sub(g.p1,a),d),t2=dot(sub(g.p2,a),d);return[Math.max(0,Math.min(t1,t2)),Math.min(L,Math.max(t1,t2))]}).filter(c=>c[1]>c[0]).sort((p,q)=>p[0]-q[0]);
+  let x=0;for(const[c0,c1]of cuts){if(c0-x>1e-4)LN('par',add(a,mul(d,x)),add(a,mul(d,c0)));x=Math.max(x,c1)}if(L-x>1e-4)LN('par',add(a,mul(d,x)),b)};
+ const covered=new Set();
+ for(const r of D.rooms){const m=r.inner.length;for(let i=0;i<m;i++){const w=S.walls[r.ws[i]];if(!w)continue;covered.add(w.id+':'+i+':'+r.key);faceLine(r.inner[i],r.inner[(i+1)%m],w)}}
+ const inLoop=new Set();D.rooms.forEach(r=>r.ws.forEach(id=>inLoop.add(id)));
+ for(const O of D.outers)for(const g of O.segs){inLoop.add(g.w.id);faceLine(g.a,g.b,g.w)}
+ // paredes soltas (fora de ambiente fechado): contorno retangular
+ for(const w of walls){if(inLoop.has(w.id))continue;const d=wdir(w),nr={x:-d.y,y:d.x},h=w.t/2,ea=deg(w.a)>1?h:0,eb=deg(w.b)>1?h:0,A=sub(N(w.a),mul(d,ea)),B=add(N(w.b),mul(d,eb));
+  for(const k of[h,-h])faceLine(add(A,mul(nr,k)),add(B,mul(nr,k)),w);if(deg(w.a)<=1)LN('par',add(A,mul(nr,h)),sub(A,mul(nr,h)));if(deg(w.b)<=1)LN('par',add(B,mul(nr,h)),sub(B,mul(nr,h)))}
+ // preenchimento das paredes (sem os vãos)
+ for(const w of walls){const d=wdir(w),nr={x:-d.y,y:d.x},h=w.t/2,ea=deg(w.a)>1?h:0,eb=deg(w.b)>1?h:0,L=wlen(w);
+  const cuts=ops.filter(o=>o.wall===w.id).map(o=>[o.off,o.off+o.w]).sort((p,q)=>p[0]-q[0]);let x=-ea;const piece=(s0,s1)=>{if(s1-s0<1e-4)return;const a=add(N(w.a),mul(d,s0)),b=add(N(w.a),mul(d,s1));SO('hatch',add(a,mul(nr,h)),add(b,mul(nr,h)),sub(b,mul(nr,h)),sub(a,mul(nr,h)))};
+  for(const[c0,c1]of cuts){piece(x,c0);x=Math.max(x,c1)}piece(x,L+eb)}
+ // portas e janelas
+ for(const o of ops){const P=opPrims(o);P.forEach((q,i)=>{
+   if(q.t==='l')LN(i<2?'par':'esq',q.a,q.b);
+   else{const s=-dg(q.a1),e=-dg(q.a1+q.df);ent('ARC','traj',[[10,X(q.c)],[20,Y(q.c)],[30,0],[40,f6(q.r)],[50,f6(q.df<0?s:e)],[51,f6(q.df<0?e:s)]])}});
+  const g=opGeom(o),nr=mul(g.nr,-(D.side[g.w.id]||1)),swing=o.kind==='porta'&&dot(nr,g.nr)*(o.side||1)>0?o.w:0;
+  TX('txt',add(mul(add(g.p1,g.p2),.5),mul(nr,g.w.t/2+swing+0.15)),0.1,D.names[o.id]+' '+fmt(o.w)+'x'+fmt(o.h)+(o.kind==='janela'?' peit. '+fmt(o.peit):''),rdA(g.d))}
+ // cotas internas (face a face)
+ const face=S.ref==='face';
+ for(const w of walls){const A=N(w.a),B=N(w.b),d=wdir(w),L=wlen(w),[da,db]=face?dedEnds(w):[0,0],p1=add(A,mul(d,da)),p2=sub(B,mul(d,db)),nr=mul({x:-d.y,y:d.x},D.side[w.id]||1),off=w.t/2+0.25;
+  const a1=add(p1,mul(nr,off)),a2=add(p2,mul(nr,off)),tk=mul(unit({x:d.x-d.y,y:d.y+d.x}),0.05);LN('cota',a1,a2);LN('cota',sub(a1,tk),add(a1,tk));LN('cota',sub(a2,tk),add(a2,tk));
+  const ang=rdA(d),ar=ang*Math.PI/180;TX('cota',add(mul(add(a1,a2),.5),{x:Math.sin(ar)*0.08,y:-Math.cos(ar)*0.08}),0.1,fmt(L-da-db),ang)}
+ // cotas externas encadeadas + total
+ for(const F of facades()){const ang=rdA(F.d),ar=ang*Math.PI/180,up={x:Math.sin(ar),y:-Math.cos(ar)},tk=mul(unit({x:F.d.x+F.nr.x,y:F.d.y+F.nr.y}),0.06),P=(sv,o)=>add(add(F.A,mul(F.d,sv)),mul(F.nr,o));
+  for(const[o,tot]of[[0.35,false],[0.7,true]]){if(tot&&F.segs.length<2)continue;LN('cota',P(0,o),P(F.Lf,o));LN('cota',P(0,0.05),P(0,o+0.05));LN('cota',P(F.Lf,0.05),P(F.Lf,o+0.05));
+   for(const sv of(tot?[0,F.Lf]:[0,...F.segs.map(g=>g.s1)])){const q=P(sv,o);LN('cota',sub(q,tk),add(q,tk))}
+   for(const g of(tot?[{s0:0,s1:F.Lf}]:F.segs))TX('cota',add(P((g.s0+g.s1)/2,o),mul(up,0.08)),g.band?0.08:0.1,g.band?cmT(g.s1-g.s0):fmt(g.s1-g.s0),ang)}}
+ // ambientes
+ for(const r of D.rooms){TX('txt',{x:r.c.x,y:r.c.y-0.1},0.15,r.nome,0);TX('txt',add(r.c,{x:0,y:0.12}),0.1,fmt(r.area)+' m² · P '+fmt(r.per)+' m',0)}
+ // símbolos PPCI (geometria simples, no layer de cada tipo)
+ for(const p of Object.values(S.ppci||{})){const Y0=SYM[p.t];if(!Y0)continue;const k=Y0.w/Y0.bw,ro=(p.rot||0)*Math.PI/180,cs=Math.cos(ro),sn=Math.sin(ro);
+  const T=(u,v)=>({x:p.x+k*(u*cs-v*sn),y:p.y+k*(u*sn+v*cs)}),rect=(x0,y0,x1,y1,ly)=>PL(ly,[T(x0,y0),T(x1,y0),T(x1,y1),T(x0,y1)],true),txt=(ly,u,v,h,s)=>TX(ly,T(u,v),h*k,s,p.rot||0);
+  if(p.t==='ilum'){rect(-14,-26,14,46,'ilum');CI('ilum',T(0,-36),10*k)}
+  else if(p.t.startsWith('ext_')){CI('ext',T(0,0),44*k);const lb={ext_ap:'AP',ext_co2:'CO2',ext_bc:'BC',ext_abc:'ABC'}[p.t];txt('ext',0,0,lb.length>2?22:27,lb)}
+  else if(p.t==='hid'){rect(-44,-44,44,44,'hid');txt('hid',0,0,30,'H')}
+  else{rect(-60,-30,60,30,'sin');if(p.t==='s12')txt('sin',0,0,22,'SAÍDA');else{const sg=p.t==='s2'?1:-1;for(const[u1,v1,u2,v2]of[[-48,0,-10,0],[-48,0,-34,-13],[-48,0,-34,13]])LN('sin',T(sg*u1,v1),T(sg*u2,v2));txt('sin',sg*25,0,22,p.t.toUpperCase())}}}
+ // anotações à mão
+ const INKC={verm:1,azul:5,preto:7,verde:3};
+ if(S.showNotes!==false)for(const n of Object.values(S.notes||{})){const pts=[];for(let i=0;i<n.pts.length;i+=2)pts.push({x:n.pts[i],y:n.pts[i+1]});if(pts.length>1)PL('nota',pts,false,INKC[n.cor])}
+ // monta o arquivo
+ let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;Object.values(S.nodes).forEach(p=>{x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);y0=Math.min(y0,-p.y);y1=Math.max(y1,-p.y)});
+ const H=['0','SECTION','2','HEADER','9','$ACADVER','1','AC1009','9','$DWGCODEPAGE','3','ANSI_1252','9','$EXTMIN','10',f6(x0-1),'20',f6(y0-1),'30','0','9','$EXTMAX','10',f6(x1+1),'20',f6(y1+1),'30','0','0','ENDSEC',
+  '0','SECTION','2','TABLES','0','TABLE','2','LTYPE','70','1','0','LTYPE','2','CONTINUOUS','70','0','3','Solid line','72','65','73','0','40','0.0','0','ENDTAB',
+  '0','TABLE','2','LAYER','70',String(Object.keys(DXL).length+1),'0','LAYER','2','0','70','0','62','7','6','CONTINUOUS'];
+ for(const[nm,col]of Object.values(DXL))H.push('0','LAYER','2',nm,'70','0','62',String(col),'6','CONTINUOUS');
+ H.push('0','ENDTAB','0','ENDSEC','0','SECTION','2','ENTITIES');
+ const txt=H.concat(E,['0','ENDSEC','0','EOF']).join('\r\n')+'\r\n';
+ const bytes=new Uint8Array(txt.length);for(let i=0;i<txt.length;i++){const ch=txt.charCodeAt(i);bytes[i]=ch<256?ch:(ch===0x2013||ch===0x2014?45:63)}
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes],{type:'application/dxf'}));a.download=safeName(S.nome)+'.dxf';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+ $('#menu').hidden=true;toast('DXF salvo na pasta Downloads (unidade: metros)');
+}
+$('#mDxf').onclick=exportDxf;
 
 /* ---------- PDF ---------- */
 const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
